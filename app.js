@@ -71,7 +71,18 @@
   }
   async function candles(coin, iv, startTime) {
     const raw = await hl({ type: "candleSnapshot", req: { coin, interval: iv, startTime: Math.max(0, startTime), endTime: Date.now() } });
-    return raw.map(c => ({ time: c.t / 1000 + TZ, open: +c.o, high: +c.h, low: +c.l, close: +c.c, volume: +c.v }));
+    const splits = (all().find(t => t.hl === coin)?.splits || []).map(s => ({ at: Date.parse(s.at), k: s.ratio }));
+    return raw.map(c => {
+      let o = +c.o, h = +c.h, l = +c.l, cl = +c.c, v = +c.v;
+      for (const s of splits) {
+        if (c.t + IV[iv] <= s.at) { o /= s.k; h /= s.k; l /= s.k; cl /= s.k; v *= s.k; }
+        else if (c.t < s.at) {
+          const m = Math.min(o, h, l, cl) * s.k / 2, f = x => x > m ? x / s.k : x;
+          o = f(o); h = f(h); l = f(l); cl = f(cl); h = Math.max(h, o, cl); l = Math.min(l, o, cl);
+        }
+      }
+      return { time: c.t / 1000 + TZ, open: o, high: h, low: l, close: cl, volume: v };
+    });
   }
   function heikin(b) {
     const out = [];

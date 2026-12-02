@@ -2,6 +2,7 @@
 // tv    — символ в TradingView (как в их поиске)
 // hl    — монета на Hyperliquid для цены в списке (крипта: "BTC", акции: "xyz:NVDA"); можно не указывать
 // group — в какой вкладке показывать
+// splits — сплиты акции: at — когда цена на Hyperliquid перешла на новую, ratio — во сколько раз (8 = сплит 8 к 1)
 
 window.TICKERS = [
   // Крипта
@@ -25,7 +26,7 @@ window.TICKERS = [
   { tv: "NASDAQ:AVGO",  name: "Broadcom",   group: "Tech акции", hl: "xyz:AVGO" },
   { tv: "NYSE:TSM",     name: "TSMC",       group: "Tech акции", hl: "xyz:TSM" },
   { tv: "NASDAQ:MU",    name: "Micron",     group: "Tech акции", hl: "xyz:MU" },
-  { tv: "NASDAQ:SNDK",  name: "SanDisk",    group: "Tech акции", hl: "xyz:SNDK" },
+  { tv: "NASDAQ:SNDK",  name: "SanDisk",    group: "Tech акции", hl: "xyz:SNDK", splits: [{ at: "2026-11-20T01:00:00Z", ratio: 8 }] },
   { tv: "NASDAQ:INTC",  name: "Intel",      group: "Tech акции", hl: "xyz:INTC" },
   { tv: "NASDAQ:NFLX",  name: "Netflix",    group: "Tech акции", hl: "xyz:NFLX" },
   { tv: "NASDAQ:PLTR",  name: "Palantir",   group: "Tech акции", hl: "xyz:PLTR" },
