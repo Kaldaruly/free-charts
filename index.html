@@ -12,7 +12,16 @@
                font: 13px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; }
   button, input, select { font: inherit; color: inherit; }
 
-  .app { display: grid; grid-template-rows: 44px 1fr; grid-template-columns: 1fr 320px; height: 100vh; }
+  .app { display: grid; grid-template-rows: 44px 1fr; grid-template-columns: 44px 1fr 320px; height: 100vh; }
+  .app > * { min-height: 0; }
+  nav { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; overflow-y: auto; }
+  nav button { width: 34px; height: 34px; flex: none; border: 0; border-radius: 4px; background: none; color: var(--ink); cursor: pointer; display: grid; place-items: center; }
+  nav button:hover { background: var(--line); }
+  nav button.on { background: rgba(41,98,255,.25); color: #fff; }
+  nav svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  nav hr { width: 24px; border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+  nav input[type=color] { width: 26px; height: 26px; border: 0; padding: 0; background: none; cursor: pointer; flex: none; }
+  header select { background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; flex: none; }
   header { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 0 12px;
            background: var(--panel); border-bottom: 1px solid var(--line); overflow-x: auto; }
   header b { font-size: 15px; margin-right: 8px; white-space: nowrap; }
@@ -74,6 +83,8 @@
   .dlg header .x { margin-left: auto; }
   .dlg .body { display: grid; grid-template-columns: 1fr 1fr; min-height: 0; }
   .dlg .col { overflow-y: auto; padding: 8px; }
+  .dlg .col input[type=search] { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 7px 9px; margin-bottom: 6px; }
+  .dlg .gh { color: var(--mute); font-size: 11px; text-transform: uppercase; padding: 10px 8px 4px; }
   .dlg .col + .col { border-left: 1px solid var(--line); }
   .dlg h4 { margin: 4px 4px 8px; color: var(--mute); font-weight: 500; font-size: 12px; }
   .add { display: flex; justify-content: space-between; align-items: center; padding: 8px; border-radius: 4px; cursor: pointer; }
@@ -88,7 +99,9 @@
   .act input[type=color] { width: 28px; height: 24px; padding: 0; border: 0; background: none; }
 
   @media (max-width: 800px) {
-    .app { grid-template-columns: 1fr; grid-template-rows: 44px 65vh 1fr; height: auto; min-height: 100vh; }
+    .app { grid-template-columns: 1fr; grid-template-rows: 44px 42px 65vh 1fr; height: auto; min-height: 100vh; }
+    nav { flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 4px; border-right: 0; border-bottom: 1px solid var(--line); }
+    nav hr { width: 0; height: 24px; border-top: 0; border-left: 1px solid var(--line); margin: 0 4px; }
     .hint { display: none; }
     .dlg .body { grid-template-columns: 1fr; }
   }
@@ -101,12 +114,18 @@
     <div class="seg" id="layout"><button data-l="1">1</button><button data-l="2">2</button><button data-l="4">4</button></div>
     <div class="seg" id="intervals"></div>
     <button class="btn" id="indBtn">ƒ Индикаторы</button>
-    <button class="btn" id="lineBtn" title="Кликни по графику — поставится горизонтальная линия">― Линия</button>
-    <button class="btn" id="clearBtn">Очистить линии</button>
+    <select id="ctype" title="Тип графика">
+      <option value="candles">Свечи</option><option value="hollow">Пустые свечи</option><option value="ha">Heikin Ashi</option>
+      <option value="bars">Бары</option><option value="line">Линия</option><option value="area">Область</option>
+    </select>
+    <button class="btn" id="logBtn" title="Логарифмическая шкала">Log</button>
+    <button class="btn" id="fitBtn" title="Сбросить масштаб">⟲</button>
+    <button class="btn" id="shotBtn" title="Скриншот графика">📷</button>
     <button class="btn" id="modeBtn" title="Виджет TradingView: рисование, но максимум 2 индикатора">TradingView</button>
     <span class="hint">Клик по графику — выбрать его, клик по активу — открыть в нём</span>
   </header>
 
+  <nav id="draw"></nav>
   <main class="charts l1" id="charts"></main>
 
   <aside>
@@ -137,7 +156,7 @@
   <div class="dlg">
     <header><b>Индикаторы</b><span id="mFor" style="color:var(--mute)"></span><button class="btn x" id="mClose">Готово</button></header>
     <div class="body">
-      <div class="col"><h4>Добавить (без ограничений)</h4><div id="mAll"></div></div>
+      <div class="col"><input type="search" id="mSearch" placeholder="Поиск индикатора…" autocomplete="off"><div id="mAll"></div></div>
       <div class="col"><h4>На графике</h4><div id="mAct"></div></div>
     </div>
   </div>
@@ -147,363 +166,7 @@
 <script src="https://s3.tradingview.com/tv.js"></script>
 <script src="tickers.js"></script>
 <script src="indicators.js"></script>
-<script>
-{
-  const LW = window.LightweightCharts;
-  const HL = "https://api.hyperliquid.xyz/info";
-  const LIST_MS = 5 * 60 * 1000, LIVE_MS = 15 * 1000, TZ = -new Date().getTimezoneOffset() * 60;
-  const IV = { "1m": 6e4, "5m": 3e5, "15m": 9e5, "30m": 18e5, "1h": 36e5, "4h": 144e5, "1d": 864e5, "1w": 6048e5 };
-  const IV_TV = { "1m": "1", "5m": "5", "15m": "15", "30m": "30", "1h": "60", "4h": "240", "1d": "D", "1w": "W" };
-  const IV_RU = { "1m": "1м", "5m": "5м", "15m": "15м", "30m": "30м", "1h": "1ч", "4h": "4ч", "1d": "1Д", "1w": "1Н" };
-  const COLORS = ["#2962ff", "#ff9800", "#e91e63", "#00bcd4", "#9c27b0", "#ffeb3b", "#4caf50", "#ff5722"];
-  const $ = id => document.getElementById(id);
-  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
-  const store = {
-    get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
-    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
-  };
-
-  let custom = store.get("fc_custom", []);
-  const defCell = s => ({ symbol: s, mode: "own", inds: [] });
-  let state = store.get("fc_state2", {
-    layout: 1, active: 0, interval: "15m",
-    cells: [defCell("NASDAQ:NVDA"), defCell("BINANCE:BTCUSDT.P"), defCell("NASDAQ:SNDK"), defCell("BINANCE:ETHUSDT.P")]
-  });
-  let lines = store.get("fc_lines", {});
-  let tab = "Все", query = "", prices = {}, nextAt = 0, drawMode = false;
-  const cells = [];
-
-  const all = () => [...window.TICKERS, ...custom.map(t => ({ ...t, custom: true }))];
-  const groups = () => [...new Set(all().map(t => t.group || "Другое"))];
-  const save = () => store.set("fc_state2", state);
-  const coinFor = sym => (all().find(t => t.tv === sym) || {}).hl;
-  const short = sym => sym.split(":").pop();
-
-  async function hl(body) {
-    const r = await fetch(HL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    if (!r.ok) throw new Error(r.status);
-    return r.json();
-  }
-  async function candles(coin, iv, startTime) {
-    const raw = await hl({ type: "candleSnapshot", req: { coin, interval: iv, startTime, endTime: Date.now() } });
-    return raw.map(c => ({ time: c.t / 1000 + TZ, open: +c.o, high: +c.h, low: +c.l, close: +c.c, volume: +c.v }));
-  }
-
-  // ---------- ячейка графика ----------
-  function makeCell(i) {
-    const el = document.createElement("div");
-    el.className = "cell"; el.dataset.i = i;
-    el.innerHTML = `<div class="box"></div><div class="legend"></div>`;
-    el.addEventListener("mousedown", () => setActive(i), true);
-    $("charts").appendChild(el);
-    return { i, el, box: el.querySelector(".box"), legend: el.querySelector(".legend"), chart: null, bars: [], token: 0 };
-  }
-
-  function destroy(c) {
-    if (c.chart) { c.chart.remove(); c.chart = null; }
-    c.box.innerHTML = ""; c.legend.innerHTML = ""; c.bars = []; c.token++;
-  }
-
-  function buildTV(c, cfg, note) {
-    c.box.innerHTML = `<div id="tvw${c.i}" style="position:absolute;inset:0"></div>`;
-    new TradingView.widget({
-      container_id: "tvw" + c.i, autosize: true, symbol: cfg.symbol, interval: IV_TV[state.interval],
-      timezone: "Asia/Almaty", theme: "dark", style: "1", locale: "ru", toolbar_bg: "#1e222d",
-      allow_symbol_change: true, hide_side_toolbar: false, withdateranges: true
-    });
-    if (note) c.legend.innerHTML = "";
-  }
-
-  async function build(c) {
-    destroy(c);
-    const cfg = state.cells[c.i], coin = coinFor(cfg.symbol);
-    if (cfg.mode === "tv" || !coin) return buildTV(c, cfg);
-
-    const chart = LW.createChart(c.box, {
-      autoSize: true,
-      layout: { background: { color: "#131722" }, textColor: "#d1d4dc", panes: { separatorColor: "#2a2e39" } },
-      grid: { vertLines: { color: "#1e222d" }, horzLines: { color: "#1e222d" } },
-      crosshair: { mode: 0 },
-      rightPriceScale: { borderColor: "#2a2e39" },
-      timeScale: { borderColor: "#2a2e39", timeVisible: true, rightOffset: 8 },
-    });
-    c.chart = chart; c.coin = coin;
-    c.candle = chart.addSeries(LW.CandlestickSeries, { upColor: "#089981", downColor: "#f23645", borderVisible: false,
-      wickUpColor: "#089981", wickDownColor: "#f23645" });
-    c.vol = chart.addSeries(LW.HistogramSeries, { priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
-    chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
-
-    c.ind = cfg.inds.map((inst, k) => {
-      const def = window.INDICATORS[inst.type]; if (!def) return null;
-      let pane = null;
-      if (def.pane) { pane = chart.addPane(true); pane.setStretchFactor(1); }
-      return { inst, def, pane, series: [], color: inst.color || COLORS[k % COLORS.length] };
-    }).filter(Boolean);
-    chart.panes()[0].setStretchFactor(c.ind.some(x => x.pane) ? 3 : 1);
-
-    (lines[cfg.symbol] || []).forEach(p => addLine(c, p));
-    chart.subscribeClick(param => {
-      if (!drawMode || !param.point) return;
-      const p = c.candle.coordinateToPrice(param.point.y); if (p == null) return;
-      (lines[cfg.symbol] = lines[cfg.symbol] || []).push(p); store.set("fc_lines", lines);
-      addLine(c, p); setDraw(false);
-    });
-    chart.subscribeCrosshairMove(param => legend(c, param.time));
-
-    c.legend.innerHTML = `<div class="t">${esc(short(cfg.symbol))} · ${IV_RU[state.interval]} · загрузка…</div>`;
-    const token = c.token;
-    try {
-      const bars = await candles(coin, state.interval, Date.now() - IV[state.interval] * 3000);
-      if (token !== c.token) return;
-      c.bars = bars; render(c, true);
-    } catch (e) {
-      if (token !== c.token) return;
-      destroy(c);
-      c.box.innerHTML = `<div class="msg">Нет данных Hyperliquid для ${esc(coin)}<button class="btn" data-tv="${c.i}">Открыть в TradingView</button></div>`;
-    }
-  }
-
-  function addLine(c, price) {
-    c.candle.createPriceLine({ price, color: "#2962ff", lineWidth: 1, lineStyle: 0, axisLabelVisible: true });
-  }
-
-  const ser = (bars, data) => {
-    const out = [];
-    for (let i = 0; i < bars.length; i++) if (data[i] != null && isFinite(data[i])) out.push({ time: bars[i].time, value: data[i] });
-    return out;
-  };
-
-  function render(c, fit) {
-    const b = c.bars; if (!c.chart || !b.length) return;
-    c.candle.setData(b.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
-    c.vol.setData(b.map(x => ({ time: x.time, value: x.volume, color: x.close >= x.open ? "rgba(8,153,129,.45)" : "rgba(242,54,69,.45)" })));
-    for (const x of c.ind) {
-      const outs = x.def.calc(b, { ...x.def.params, ...x.inst.params });
-      x.outs = outs;
-      outs.forEach((o, k) => {
-        if (!x.series[k]) {
-          const color = o.color || (k === 0 ? x.color : COLORS[(COLORS.indexOf(x.color) + k) % COLORS.length]);
-          const opts = { color, lineWidth: 1.5, priceLineVisible: false, lastValueVisible: !o.dashed, lineStyle: o.dashed ? 2 : 0 };
-          const s = x.pane ? x.pane.addSeries(o.hist ? LW.HistogramSeries : LW.LineSeries, opts)
-                           : c.chart.addSeries(o.hist ? LW.HistogramSeries : LW.LineSeries, opts);
-          if (k === 0 && x.def.levels) x.def.levels.forEach(v => s.createPriceLine({ price: v, color: "#787b86", lineWidth: 1, lineStyle: 2, axisLabelVisible: false }));
-          x.series[k] = s;
-        }
-        const d = ser(b, o.data);
-        x.series[k].setData(o.hist ? d.map(p => ({ ...p, color: p.value >= 0 ? "rgba(8,153,129,.6)" : "rgba(242,54,69,.6)" })) : d);
-      });
-    }
-    if (fit) c.chart.timeScale().setVisibleLogicalRange({ from: b.length - 200, to: b.length + 8 });
-    legend(c);
-  }
-
-  function legend(c, time) {
-    const b = c.bars; if (!b.length) return;
-    let i = b.length - 1;
-    if (time != null) { const j = b.findIndex(x => x.time === time); if (j >= 0) i = j; }
-    const x = b[i], ch = (x.close / x.open - 1) * 100, cls = x.close >= x.open ? "up" : "down";
-    const f = v => v == null ? "—" : Math.abs(v) >= 1000 ? v.toFixed(2) : Math.abs(v) >= 1 ? v.toFixed(2) : v.toPrecision(4);
-    const cfg = state.cells[c.i];
-    c.legend.innerHTML = `<div class="t">${esc(short(cfg.symbol))} · ${IV_RU[state.interval]} · Hyperliquid
-      <span class="${cls}">О ${f(x.open)} В ${f(x.high)} Н ${f(x.low)} З ${f(x.close)} (${ch >= 0 ? "+" : ""}${ch.toFixed(2)}%)</span></div>` +
-      c.ind.map(d => `<div class="ind"><i style="background:${d.color}"></i>${(d.outs || []).map(o => `${esc(o.name)} ${f(o.data[i])}`).join(" · ")}</div>`).join("");
-  }
-
-  // живое обновление свечей
-  async function live() {
-    for (const c of cells) {
-      if (!c.chart || !c.bars.length || c.i >= state.layout) continue;
-      try {
-        const token = c.token;
-        const fresh = await candles(c.coin, state.interval, Date.now() - IV[state.interval] * 3);
-        if (token !== c.token) continue;
-        for (const n of fresh) {
-          const last = c.bars[c.bars.length - 1];
-          if (n.time === last.time) c.bars[c.bars.length - 1] = n;
-          else if (n.time > last.time) c.bars.push(n);
-        }
-        render(c, false);
-      } catch (e) { console.warn("live", e); }
-    }
-  }
-  setInterval(live, LIVE_MS);
-
-  // ---------- шапка ----------
-  function applyLayout() {
-    $("charts").className = "charts l" + state.layout;
-    cells.forEach((c, i) => { c.el.classList.toggle("hidden", i >= state.layout); c.el.classList.toggle("active", i === state.active); });
-    document.querySelectorAll("#layout button").forEach(b => b.classList.toggle("on", +b.dataset.l === state.layout));
-    $("modeBtn").classList.toggle("on", state.cells[state.active].mode === "tv");
-  }
-  function setActive(i) { if (state.active === i) return; state.active = i; save(); applyLayout(); renderList(); }
-  window.addEventListener("blur", () => setTimeout(() => {
-    const cell = document.activeElement?.closest?.(".cell");
-    if (cell) setActive(+cell.dataset.i);
-  }, 0));
-  function setDraw(v) { drawMode = v; $("lineBtn").classList.toggle("on", v); }
-
-  $("layout").addEventListener("click", e => {
-    const l = +e.target.dataset.l; if (!l) return;
-    const prev = state.layout; state.layout = l;
-    if (state.active >= l) state.active = 0;
-    save(); applyLayout();
-    for (let i = prev; i < l; i++) build(cells[i]);
-  });
-
-  $("intervals").innerHTML = Object.keys(IV).map(k => `<button data-iv="${k}">${IV_RU[k]}</button>`).join("");
-  const markIv = () => document.querySelectorAll("#intervals button").forEach(b => b.classList.toggle("on", b.dataset.iv === state.interval));
-  $("intervals").addEventListener("click", e => {
-    const iv = e.target.dataset.iv; if (!iv) return;
-    state.interval = iv; save(); markIv();
-    for (let i = 0; i < state.layout; i++) build(cells[i]);
-  });
-
-  $("lineBtn").addEventListener("click", () => setDraw(!drawMode));
-  $("clearBtn").addEventListener("click", () => {
-    const s = state.cells[state.active].symbol;
-    delete lines[s]; store.set("fc_lines", lines);
-    cells.forEach(c => { if (state.cells[c.i].symbol === s && c.i < state.layout) build(c); });
-  });
-  $("modeBtn").addEventListener("click", () => {
-    const cfg = state.cells[state.active];
-    cfg.mode = cfg.mode === "tv" ? "own" : "tv"; save(); applyLayout(); build(cells[state.active]);
-  });
-  $("charts").addEventListener("click", e => {
-    const i = e.target.dataset.tv; if (i == null) return;
-    state.cells[i].mode = "tv"; save(); applyLayout(); build(cells[i]);
-  });
-
-  // ---------- окно индикаторов ----------
-  function openModal() {
-    const cfg = state.cells[state.active];
-    $("mFor").textContent = "· " + short(cfg.symbol) + (cfg.mode === "tv" ? " (выключи режим TradingView)" : "");
-    $("mAll").innerHTML = Object.entries(window.INDICATORS).map(([k, d]) =>
-      `<div class="add" data-add="${k}"><span>${esc(d.name)}</span><span>+</span></div>`).join("");
-    renderActive();
-    $("modal").classList.add("open");
-  }
-  function renderActive() {
-    const inds = state.cells[state.active].inds;
-    $("mAct").innerHTML = inds.length ? inds.map((inst, n) => {
-      const d = window.INDICATORS[inst.type]; if (!d) return "";
-      const p = { ...d.params, ...inst.params };
-      return `<div class="act" data-n="${n}">
-        <div class="top"><input type="color" data-color value="${esc(inst.color || COLORS[n % COLORS.length])}">${esc(d.name)}<button data-rm title="Удалить">×</button></div>
-        ${Object.keys(p).length ? `<div class="ps">${Object.entries(p).map(([k, v]) =>
-          `<label>${esc(k)}<input type="number" step="any" data-p="${esc(k)}" value="${esc(v)}"></label>`).join("")}</div>` : ""}
-      </div>`;
-    }).join("") : `<div style="color:var(--mute);padding:8px">Пока пусто — добавь слева</div>`;
-  }
-  const rebuildActive = () => { save(); if (state.cells[state.active].mode !== "tv") build(cells[state.active]); };
-
-  $("indBtn").addEventListener("click", openModal);
-  $("mClose").addEventListener("click", () => $("modal").classList.remove("open"));
-  $("modal").addEventListener("click", e => { if (e.target.id === "modal") $("modal").classList.remove("open"); });
-  $("mAll").addEventListener("click", e => {
-    const k = e.target.closest("[data-add]")?.dataset.add; if (!k) return;
-    const inds = state.cells[state.active].inds;
-    inds.push({ type: k, params: {}, color: COLORS[inds.length % COLORS.length] });
-    renderActive(); rebuildActive();
-  });
-  $("mAct").addEventListener("click", e => {
-    if (!e.target.matches("[data-rm]")) return;
-    state.cells[state.active].inds.splice(+e.target.closest(".act").dataset.n, 1);
-    renderActive(); rebuildActive();
-  });
-  $("mAct").addEventListener("change", e => {
-    const inst = state.cells[state.active].inds[+e.target.closest(".act").dataset.n]; if (!inst) return;
-    if (e.target.dataset.color != null) inst.color = e.target.value;
-    else if (e.target.dataset.p) { const v = +e.target.value; if (isFinite(v) && v > 0 || e.target.dataset.p === "mult") inst.params[e.target.dataset.p] = v; }
-    rebuildActive();
-  });
-
-  // ---------- список активов ----------
-  function fmtPrice(p) {
-    if (p == null || !isFinite(p)) return "—";
-    const d = p >= 1 ? 2 : p >= 0.01 ? 4 : 6;
-    return p.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
-  }
-  function renderTabs() {
-    $("tabs").innerHTML = ["Все", ...groups()].map(g => `<button class="${g === tab ? "on" : ""}" data-g="${esc(g)}">${esc(g)}</button>`).join("");
-    $("groups").innerHTML = groups().map(g => `<option value="${esc(g)}">`).join("");
-  }
-  function renderList() {
-    const q = query.trim().toLowerCase();
-    const items = all().filter(t => (tab === "Все" || (t.group || "Другое") === tab) &&
-      (!q || t.tv.toLowerCase().includes(q) || (t.name || "").toLowerCase().includes(q)));
-    const cur = state.cells[state.active].symbol;
-    let html = "";
-    for (const g of groups()) {
-      const rows = items.filter(t => (t.group || "Другое") === g);
-      if (!rows.length) continue;
-      if (tab === "Все") html += `<div class="grp">${esc(g)}</div>`;
-      html += rows.map(t => {
-        const p = prices[t.hl], ch = p && p.prev ? (p.px / p.prev - 1) * 100 : null;
-        const cls = ch == null ? "" : ch >= 0 ? "up" : "down";
-        return `<div class="row ${t.tv === cur ? "sel" : ""}" data-tv="${esc(t.tv)}">
-          <span class="sym">${esc(short(t.tv))}<small>${esc(t.name || t.tv)}</small></span>
-          <span class="num ${cls}">${fmtPrice(p && p.px)}</span>
-          <span class="num ${cls}">${ch == null ? "—" : (ch >= 0 ? "+" : "") + ch.toFixed(2) + "%"}</span>
-          ${t.custom ? `<button class="del" data-del="${esc(t.tv)}" title="Удалить">×</button>` : "<span></span>"}
-        </div>`;
-      }).join("");
-    }
-    $("list").innerHTML = html || `<div class="grp">Ничего не найдено</div>`;
-  }
-  $("tabs").addEventListener("click", e => { if (e.target.dataset.g) { tab = e.target.dataset.g; renderTabs(); renderList(); } });
-  $("search").addEventListener("input", e => { query = e.target.value; renderList(); });
-  $("list").addEventListener("click", e => {
-    const del = e.target.dataset.del;
-    if (del) { custom = custom.filter(t => t.tv !== del); store.set("fc_custom", custom); renderTabs(); renderList(); return; }
-    const row = e.target.closest(".row"); if (!row) return;
-    state.cells[state.active].symbol = row.dataset.tv; save();
-    build(cells[state.active]); renderList();
-  });
-  $("addForm").addEventListener("submit", e => {
-    e.preventDefault();
-    const f = new FormData(e.target);
-    const t = { tv: f.get("tv").trim().toUpperCase(), name: f.get("name").trim(),
-                group: f.get("group").trim() || "Мои", hl: f.get("hl").trim() || undefined };
-    if (!t.tv || all().some(x => x.tv === t.tv)) return;
-    custom.push(t); store.set("fc_custom", custom);
-    e.target.reset(); renderTabs(); renderList(); refreshPrices();
-  });
-
-  // цены в списке — каждые 5 минут
-  async function refreshPrices() {
-    nextAt = Date.now() + LIST_MS;
-    const dexes = [...new Set(all().filter(t => t.hl).map(t => t.hl.includes(":") ? t.hl.split(":")[0] : ""))];
-    const next = {}; let ok = 0;
-    await Promise.all(dexes.map(async dex => {
-      try {
-        const [meta, ctxs] = await hl(dex ? { type: "metaAndAssetCtxs", dex } : { type: "metaAndAssetCtxs" });
-        meta.universe.forEach((u, i) => {
-          const c = ctxs[i]; if (!c) return;
-          const v = { px: +(c.markPx ?? c.midPx), prev: +c.prevDayPx };
-          next[u.name] = v;
-          if (dex && !u.name.includes(":")) next[dex + ":" + u.name] = v;
-        });
-        ok++;
-      } catch (err) { console.warn("HL", dex || "main", err); }
-    }));
-    if (ok) { prices = next; $("upd").dataset.time = new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }); }
-    renderList(); tick();
-  }
-  function tick() {
-    const left = Math.max(0, nextAt - Date.now());
-    const m = Math.floor(left / 60000), s = Math.floor(left % 60000 / 1000), t = $("upd").dataset.time;
-    $("upd").textContent = (t ? `Обновлено ${t}` : "Цены недоступны") + ` · ${m}:${String(s).padStart(2, "0")}`;
-    if (left === 0) refreshPrices();
-  }
-  $("refresh").addEventListener("click", refreshPrices);
-  setInterval(tick, 1000);
-
-  // ---------- старт ----------
-  for (let i = 0; i < 4; i++) cells.push(makeCell(i));
-  applyLayout(); markIv();
-  for (let i = 0; i < state.layout; i++) build(cells[i]);
-  renderTabs(); renderList(); refreshPrices();
-}
-</script>
+<script src="drawings.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
