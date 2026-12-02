@@ -1,43 +1,68 @@
 {
-  const LW = window.LightweightCharts;
+  const LW = window.LightweightCharts, D = window.Drawings;
   const HL = "https://api.hyperliquid.xyz/info";
   const LIST_MS = 5 * 60 * 1000, LIVE_MS = 15 * 1000, TZ = -new Date().getTimezoneOffset() * 60;
-  const IV = { "1m": 6e4, "5m": 3e5, "15m": 9e5, "30m": 18e5, "1h": 36e5, "4h": 144e5, "1d": 864e5, "1w": 6048e5 };
-  const IV_TV = { "1m": "1", "5m": "5", "15m": "15", "30m": "30", "1h": "60", "4h": "240", "1d": "D", "1w": "W" };
-  const IV_RU = { "1m": "1м", "5m": "5м", "15m": "15м", "30m": "30м", "1h": "1ч", "4h": "4ч", "1d": "1Д", "1w": "1Н" };
+  const IV = { "1m": 6e4, "3m": 18e4, "5m": 3e5, "15m": 9e5, "30m": 18e5, "1h": 36e5, "2h": 72e5, "4h": 144e5, "8h": 288e5, "12h": 432e5, "1d": 864e5, "3d": 2592e5, "1w": 6048e5, "1M": 2592e6 };
+  const IV_RU = { "1m": "1м", "3m": "3м", "5m": "5м", "15m": "15м", "30m": "30м", "1h": "1ч", "2h": "2ч", "4h": "4ч", "8h": "8ч", "12h": "12ч", "1d": "1Д", "3d": "3Д", "1w": "1Н", "1M": "1М" };
+  const IV_FAV = ["1m", "5m", "15m", "1h", "4h", "1d", "1w"];
+  const IV_TV = { "1m": "1", "3m": "3", "5m": "5", "15m": "15", "30m": "30", "1h": "60", "2h": "120", "4h": "240", "8h": "480", "12h": "720", "1d": "D", "3d": "3D", "1w": "W", "1M": "M" };
+  const RANGES = [["1Д", 864e2, "1m"], ["5Д", 5 * 864e2, "5m"], ["1М", 30 * 864e2, "30m"], ["3М", 90 * 864e2, "1h"], ["6М", 180 * 864e2, "4h"],
+                  ["YTD", null, "1d"], ["1Г", 365 * 864e2, "1d"], ["5Л", 5 * 365 * 864e2, "1w"], ["Все", Infinity, "1w"]];
+  const CTYPES = [["candles", "Японские свечи", "M5 6v12M5 9h-1.5v6H5M13 3v15M11.5 6h3v8h-3z"], ["hollow", "Пустые свечи", "M5 6v12M3.5 9h3v6h-3zM13 3v15M11.5 6h3v8h-3z"],
+                  ["ha", "Heikin Ashi", "M4 5v10M3 7h2v5H3zM9 3v13M8 5h2v8H8zM14 6v10M13 8h2v6h-2z"], ["bars", "Бары", "M5 4v11M3 6h2M5 12h2M12 3v12M10 5h2M12 10h2"],
+                  ["line", "Линия", "M2 14l4-5 4 3 6-8"], ["area", "С областями", "M2 14l4-5 4 3 6-8v12H2z"]];
   const COLORS = ["#2962ff", "#ff9800", "#e91e63", "#00bcd4", "#9c27b0", "#ffeb3b", "#4caf50", "#ff5722"];
-  const UP = "#089981", DN = "#f23645";
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
   const store = {
     get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
   };
+  const ICO = {
+    eye: '<svg viewBox="0 0 18 18"><path d="M1.5 9S4 4 9 4s7.5 5 7.5 5S14 14 9 14 1.5 9 1.5 9zM9 7a2 2 0 110 4 2 2 0 010-4z"/></svg>',
+    eyeOff: '<svg viewBox="0 0 18 18"><path d="M1.5 9S4 4 9 4s7.5 5 7.5 5S14 14 9 14 1.5 9 1.5 9zM3 3l12 12"/></svg>',
+    gear: '<svg viewBox="0 0 18 18"><path d="M9 6.5a2.5 2.5 0 110 5 2.5 2.5 0 010-5zM9 2v2M9 14v2M2 9h2M14 9h2M4 4l1.4 1.4M12.6 12.6L14 14M4 14l1.4-1.4M12.6 5.4L14 4"/></svg>',
+    x: '<svg viewBox="0 0 18 18"><path d="M4 4l10 10M14 4L4 14"/></svg>',
+    lock: '<svg viewBox="0 0 18 18" class="s"><path d="M4 8h10v8H4zM6 8V5.5a3 3 0 016 0V8"/></svg>',
+    unlock: '<svg viewBox="0 0 18 18" class="s"><path d="M4 8h10v8H4zM6 8V5.5a3 3 0 015.6-1.5"/></svg>',
+    clone: '<svg viewBox="0 0 18 18" class="s"><path d="M6 6h9v9H6zM3 12V3h9"/></svg>',
+    trash: '<svg viewBox="0 0 18 18" class="s"><path d="M3 5h12M7 5V3h4v2M5 5l1 10h6l1-10"/></svg>',
+    text: '<svg viewBox="0 0 18 18" class="s"><path d="M4 4h10M9 4v11"/></svg>',
+    more: '<svg viewBox="0 0 18 18" class="s"><path d="M4 9h.01M9 9h.01M14 9h.01" stroke-width="3"/></svg>',
+    magnet: '<path d="M8 6v8a6 6 0 0012 0V6h-4v8a2 2 0 01-4 0V6zM8 10h4M16 10h4"/>',
+    lockAll: '<path d="M8 13h12v10H8zM10.5 13v-3a3.5 3.5 0 017 0v3"/>',
+    eyeAll: '<path d="M4 14s4-6 10-6 10 6 10 6-4 6-10 6S4 14 4 14z"/><circle cx="14" cy="14" r="3"/>',
+    trashAll: '<path d="M7 9h14M11 9V6h6v3M9 9l1.5 14h7L19 9"/>',
+    ruler: '<path d="M4 18L18 4l6 6L10 24zM9 13l2 2M12 10l2 2M15 7l2 2"/>',
+  };
 
+  // ---------- состояние ----------
   let custom = store.get("fc_custom", []);
-  const defCell = s => ({ symbol: s, mode: "own", inds: [] });
+  const defCell = s => ({ symbol: s, mode: "own", inds: [], vol: true });
   let state = store.get("fc_state2", {
     layout: 1, active: 0, interval: "15m",
     cells: [defCell("NASDAQ:NVDA"), defCell("BINANCE:BTCUSDT.P"), defCell("NASDAQ:SNDK"), defCell("BINANCE:ETHUSDT.P")]
   });
-  state.ctype = state.ctype || "candles"; state.log = !!state.log;
+  if (!IV[state.interval]) state.interval = "15m";
+  state.ctype = state.ctype || "candles";
+  state.scale = state.scale ?? (state.log ? 1 : 0);
+  state.settings = { up: "#089981", down: "#f23645", bg: "#0f0f0f", grid: true, ...(state.settings || {}) };
+  state.lastTool = state.lastTool || {};
+  state.cells.forEach(c => { if (c.vol == null) c.vol = true; });
   let drawStore = store.get("fc_draw", {});
-  // перенос старых горизонтальных линий
-  const oldLines = store.get("fc_lines", null);
-  if (oldLines) {
-    for (const [sym, arr] of Object.entries(oldLines))
-      (drawStore[sym] = drawStore[sym] || []).push(...arr.map(p => ({ id: Math.random(), type: "hline", color: "#2962ff", pts: [{ time: 0, price: p }] })));
-    store.set("fc_draw", drawStore); try { localStorage.removeItem("fc_lines"); } catch {}
-  }
-  let tab = "Все", query = "", prices = {}, nextAt = 0, tool = "cursor", magnet = false, drawColor = "#2962ff";
+  let tab = "Все", query = "", prices = {}, nextAt = 0, tool = "cursor", magnet = !!state.magnet, lockAll = false, hideAll = false;
+  let drawStyle = { color: "#2962ff", width: 2 };
   const cells = [];
 
   const all = () => [...window.TICKERS, ...custom.map(t => ({ ...t, custom: true }))];
   const groups = () => [...new Set(all().map(t => t.group || "Другое"))];
   const save = () => store.set("fc_state2", state);
-  const coinFor = sym => (all().find(t => t.tv === sym) || {}).hl;
+  const tick = sym => all().find(t => t.tv === sym) || {};
+  const coinFor = sym => tick(sym).hl;
   const short = sym => sym.split(":").pop();
   const activeCell = () => cells[state.active];
+  const acfg = () => state.cells[state.active];
+  const toast = t => { const el = $("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => el.style.display = "none", 2200); };
 
   async function hl(body) {
     const r = await fetch(HL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -45,33 +70,67 @@
     return r.json();
   }
   async function candles(coin, iv, startTime) {
-    const raw = await hl({ type: "candleSnapshot", req: { coin, interval: iv, startTime, endTime: Date.now() } });
+    const raw = await hl({ type: "candleSnapshot", req: { coin, interval: iv, startTime: Math.max(0, startTime), endTime: Date.now() } });
     return raw.map(c => ({ time: c.t / 1000 + TZ, open: +c.o, high: +c.h, low: +c.l, close: +c.c, volume: +c.v }));
   }
   function heikin(b) {
     const out = [];
     b.forEach((x, i) => {
-      const close = (x.open + x.high + x.low + x.close) / 4;
-      const open = i ? (out[i - 1].open + out[i - 1].close) / 2 : (x.open + x.close) / 2;
+      const close = (x.open + x.high + x.low + x.close) / 4, open = i ? (out[i - 1].open + out[i - 1].close) / 2 : (x.open + x.close) / 2;
       out.push({ ...x, open, close, high: Math.max(x.high, open, close), low: Math.min(x.low, open, close) });
     });
     return out;
+  }
+
+  // ---------- меню ----------
+  const menuEl = $("menu");
+  function openMenu(items, x, y) {
+    menuEl.innerHTML = items.map((it, i) => it.sep ? "<hr>" : it.header ? `<div class="mh">${esc(it.header)}</div>` :
+      `<div class="mi ${it.on ? "on" : ""} ${it.danger ? "danger" : ""}" data-i="${i}">${it.icon || ""}<span>${esc(it.label)}</span>${it.key ? `<span class="k">${esc(it.key)}</span>` : ""}</div>`).join("");
+    menuEl.classList.add("open");
+    const r = menuEl.getBoundingClientRect();
+    menuEl.style.left = Math.min(x, innerWidth - r.width - 8) + "px";
+    menuEl.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + "px";
+    menuEl.onclick = e => { const mi = e.target.closest(".mi"); if (!mi) return; closeMenu(); items[+mi.dataset.i].action(); };
+  }
+  function closeMenu() { menuEl.classList.remove("open"); }
+  document.addEventListener("pointerdown", e => { if (!menuEl.contains(e.target)) closeMenu(); }, true);
+
+  // ---------- диалоги ----------
+  document.querySelectorAll(".modal").forEach(m => m.addEventListener("click", e => { if (e.target === m || e.target.closest("[data-close]")) m.classList.remove("open"); }));
+  function formDialog(title, fields, onOk) {
+    $("formTitle").textContent = title;
+    $("formBody").innerHTML = fields.map((f, i) => `<label><span>${esc(f.label)}</span>${
+      f.type === "color" ? `<input type="color" data-i="${i}" value="${esc(f.value)}">` :
+      f.type === "check" ? `<input type="checkbox" data-i="${i}" ${f.value ? "checked" : ""}>` :
+      f.type === "text" ? `<input type="text" data-i="${i}" value="${esc(f.value)}" style="flex:1;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:6px 8px">` :
+      `<input type="number" step="any" data-i="${i}" value="${esc(f.value)}">`}</label>`).join("") || `<div style="color:var(--mute)">Нет параметров</div>`;
+    $("formModal").classList.add("open");
+    $("formOk").onclick = () => {
+      const vals = fields.map((f, i) => { const el = $("formBody").querySelector(`[data-i="${i}"]`);
+        return f.type === "check" ? el.checked : f.type === "number" || f.type == null ? +el.value : el.value; });
+      $("formModal").classList.remove("open"); onOk(vals);
+    };
   }
 
   // ---------- ячейка графика ----------
   function makeCell(i) {
     const el = document.createElement("div");
     el.className = "cell"; el.dataset.i = i;
-    el.innerHTML = `<div class="box"></div><div class="legend"></div>`;
+    el.innerHTML = `<div class="box"></div><div class="legend"></div><div class="props"></div>`;
     el.addEventListener("pointerdown", () => setActive(i), true);
     $("charts").appendChild(el);
-    return { i, el, box: el.querySelector(".box"), legend: el.querySelector(".legend"), chart: null, bars: [], token: 0, ind: [] };
+    const c = { i, el, box: el.querySelector(".box"), legend: el.querySelector(".legend"), props: el.querySelector(".props"), chart: null, bars: [], token: 0, ind: [] };
+    c.legend.addEventListener("click", e => legendAction(c, e));
+    c.props.addEventListener("click", e => propsAction(c, e));
+    c.props.addEventListener("input", e => { if (e.target.type === "color" && c.draw) { c.draw.set({ color: e.target.value }); drawStyle.color = e.target.value; } });
+    return c;
   }
 
   function destroy(c) {
     if (c.draw) { c.draw.destroy(); c.draw = null; }
     if (c.chart) { c.chart.remove(); c.chart = null; }
-    c.box.innerHTML = ""; c.legend.innerHTML = ""; c.bars = []; c.ind = []; c.token++;
+    c.box.innerHTML = ""; c.legend.innerHTML = ""; c.legendKey = null; c.props.classList.remove("open"); c.bars = []; c.ind = []; c.token++;
     c.box.style.cursor = "";
   }
 
@@ -79,37 +138,45 @@
     c.box.innerHTML = `<div id="tvw${c.i}" style="position:absolute;inset:0"></div>`;
     new TradingView.widget({
       container_id: "tvw" + c.i, autosize: true, symbol: cfg.symbol, interval: IV_TV[state.interval],
-      timezone: "Asia/Almaty", theme: "dark", style: "1", locale: "ru", toolbar_bg: "#1e222d",
+      timezone: "Asia/Almaty", theme: "dark", style: "1", locale: "ru", toolbar_bg: "#0f0f0f",
       allow_symbol_change: true, hide_side_toolbar: false, withdateranges: true
     });
   }
 
   function mainSeries(chart) {
-    const t = state.ctype;
-    if (t === "bars") return chart.addSeries(LW.BarSeries, { upColor: UP, downColor: DN, thinBars: false });
+    const t = state.ctype, { up, down } = state.settings;
+    if (t === "bars") return chart.addSeries(LW.BarSeries, { upColor: up, downColor: down, thinBars: false });
     if (t === "line") return chart.addSeries(LW.LineSeries, { color: "#2962ff", lineWidth: 2 });
     if (t === "area") return chart.addSeries(LW.AreaSeries, { lineColor: "#2962ff", topColor: "rgba(41,98,255,.35)", bottomColor: "rgba(41,98,255,0)", lineWidth: 2 });
-    if (t === "hollow") return chart.addSeries(LW.CandlestickSeries, { upColor: "rgba(0,0,0,0)", downColor: DN, borderUpColor: UP, borderDownColor: DN, wickUpColor: UP, wickDownColor: DN });
-    return chart.addSeries(LW.CandlestickSeries, { upColor: UP, downColor: DN, borderVisible: false, wickUpColor: UP, wickDownColor: DN });
+    if (t === "hollow") return chart.addSeries(LW.CandlestickSeries, { upColor: "rgba(0,0,0,0)", downColor: down, borderUpColor: up, borderDownColor: down, wickUpColor: up, wickDownColor: down });
+    return chart.addSeries(LW.CandlestickSeries, { upColor: up, downColor: down, borderVisible: false, wickUpColor: up, wickDownColor: down });
+  }
+
+  function chartOptions() {
+    const s = state.settings, g = s.grid ? "rgba(242,242,242,.06)" : "rgba(0,0,0,0)";
+    return {
+      layout: { background: { color: s.bg }, textColor: "#b2b5be", fontSize: 12, fontFamily: "-apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, sans-serif",
+                panes: { separatorColor: "#2e2e2e", separatorHoverColor: "rgba(41,98,255,.3)", enableResize: true }, attributionLogo: true },
+      grid: { vertLines: { color: g }, horzLines: { color: g } },
+      crosshair: { mode: 0, vertLine: { color: "#9598a1", labelBackgroundColor: "#2a2e39" }, horzLine: { color: "#9598a1", labelBackgroundColor: "#2a2e39" } },
+      rightPriceScale: { borderColor: "#2e2e2e", autoScale: true },
+      timeScale: { borderColor: "#2e2e2e", timeVisible: true, rightOffset: 12, secondsVisible: false },
+      localization: { locale: "ru-RU" },
+    };
   }
 
   async function build(c) {
     destroy(c);
     const cfg = state.cells[c.i], coin = coinFor(cfg.symbol);
+    if (c.i === state.active) updateHeader();
     if (cfg.mode === "tv" || !coin) return buildTV(c, cfg);
 
-    const chart = LW.createChart(c.box, {
-      autoSize: true,
-      layout: { background: { color: "#131722" }, textColor: "#d1d4dc", panes: { separatorColor: "#2a2e39", enableResize: true } },
-      grid: { vertLines: { color: "#1e222d" }, horzLines: { color: "#1e222d" } },
-      crosshair: { mode: 0 },
-      rightPriceScale: { borderColor: "#2a2e39", mode: state.log ? 1 : 0 },
-      timeScale: { borderColor: "#2a2e39", timeVisible: true, rightOffset: 12 },
-    });
+    const chart = LW.createChart(c.box, { autoSize: true, ...chartOptions() });
     c.chart = chart; c.coin = coin;
     c.main = mainSeries(chart);
-    c.vol = chart.addSeries(LW.HistogramSeries, { priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
+    c.vol = chart.addSeries(LW.HistogramSeries, { priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false, visible: cfg.vol });
     chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+    chart.priceScale("right", 0).applyOptions({ mode: state.scale });
 
     c.ind = cfg.inds.map((inst, k) => {
       const def = window.INDICATORS[inst.type]; if (!def) return null;
@@ -117,23 +184,26 @@
       return { inst, def, pane, series: [], color: inst.color || COLORS[k % COLORS.length], k };
     }).filter(Boolean);
     const extra = c.ind.filter(x => x.pane).length;
-    chart.panes()[0].setStretchFactor(extra ? Math.max(2, extra * 1.2) : 1);
+    chart.panes()[0].setStretchFactor(extra ? Math.max(2, extra * 1.3) : 1);
 
-    c.draw = window.Drawings.create({
+    c.draw = D.create({
       chart, series: c.main, box: c.box,
       bars: () => c.bars, ivSec: () => IV[state.interval] / 1000,
       tool: () => tool, toolDone: () => setTool("cursor"),
       load: () => drawStore[cfg.symbol] || [],
       save: list => { drawStore[cfg.symbol] = list; store.set("fc_draw", drawStore); },
-      color: () => drawColor, magnet: () => magnet,
-      onSelect: d => { if (d) $("dColor").value = d.color || "#2962ff"; },
+      style: () => drawStyle, magnet: () => magnet, hideAll: () => hideAll, lockAll: () => lockAll,
+      onSelect: d => renderProps(c, d),
+      onContext: (d, x, y, pt) => chartContext(c, d, x, y, pt),
+      onChange: updateUndo,
     });
     chart.subscribeCrosshairMove(param => legend(c, param.time));
 
-    c.legend.innerHTML = `<div class="t">${esc(short(cfg.symbol))} · ${IV_RU[state.interval]} · загрузка…</div>`;
+    c.legendKey = null; c.legend.innerHTML = `<div class="t"><b>${esc(short(cfg.symbol))}</b><span class="lbl">· ${IV_RU[state.interval]} · загрузка…</span></div>`;
     const token = c.token;
     try {
-      const bars = await candles(coin, state.interval, Date.now() - IV[state.interval] * 4500);
+      const want = c.range && isFinite(c.range) ? Math.max(c.range * 1000 * 1.3, IV[state.interval] * 600) : IV[state.interval] * 4500;
+      const bars = await candles(coin, state.interval, Date.now() - want);
       if (token !== c.token) return;
       if (!bars.length) throw new Error("empty");
       c.bars = bars; render(c, true);
@@ -142,6 +212,7 @@
       destroy(c);
       c.box.innerHTML = `<div class="msg">Нет данных Hyperliquid для ${esc(coin)}<button class="btn" data-tv="${c.i}">Открыть в TradingView</button></div>`;
     }
+    updateUndo();
   }
 
   function ser(bars, data, iv) {
@@ -155,11 +226,12 @@
 
   function render(c, fit) {
     const b = c.bars; if (!c.chart || !b.length) return;
-    const iv = IV[state.interval] / 1000;
+    const iv = IV[state.interval] / 1000, { up, down } = state.settings;
     const shown = state.ctype === "ha" ? heikin(b) : b;
     if (state.ctype === "line" || state.ctype === "area") c.main.setData(shown.map(x => ({ time: x.time, value: x.close })));
     else c.main.setData(shown.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
-    c.vol.setData(b.map(x => ({ time: x.time, value: x.volume, color: x.close >= x.open ? "rgba(8,153,129,.45)" : "rgba(242,54,69,.45)" })));
+    const ua = up + "73", da = down + "73";
+    c.vol.setData(b.map(x => ({ time: x.time, value: x.volume, color: x.close >= x.open ? ua : da })));
     for (const x of c.ind) {
       let outs;
       try { outs = x.def.calc(b, { ...x.def.params, ...x.inst.params }); } catch (e) { console.warn(x.inst.type, e); continue; }
@@ -168,7 +240,7 @@
         if (!x.series[k]) {
           const color = k === 0 ? (x.inst.color || o.color || x.color) : (o.color || COLORS[(x.k + k) % COLORS.length]);
           if (k === 0) x.color = color;
-          const opts = { color, lineWidth: 1.5, priceLineVisible: false, lastValueVisible: true, lineStyle: o.dashed ? 2 : 0 };
+          const opts = { color, lineWidth: 1.5, priceLineVisible: false, lastValueVisible: true, lineStyle: o.dashed ? 2 : 0, visible: !x.inst.hidden };
           if (o.dots) Object.assign(opts, { lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: 1.5, lastValueVisible: false });
           if (o.step) opts.lineType = 1;
           const type = o.hist ? LW.HistogramSeries : LW.LineSeries;
@@ -178,26 +250,126 @@
         }
         let d = ser(b, o.data, iv);
         if (o.hist) d = d.map((p, i) => ({ ...p, color: o.colorBy === "candle"
-          ? (b[i] && b[i].close >= b[i].open ? "rgba(8,153,129,.6)" : "rgba(242,54,69,.6)")
-          : p.value >= 0 ? "rgba(8,153,129,.6)" : "rgba(242,54,69,.6)" }));
+          ? (b[i] && b[i].close >= b[i].open ? ua : da) : p.value >= 0 ? "rgba(8,153,129,.65)" : "rgba(242,54,69,.65)" }));
         x.series[k].setData(d);
       });
     }
-    if (fit) c.chart.timeScale().setVisibleLogicalRange({ from: b.length - 200, to: b.length + 12 });
+    if (fit) {
+      const ts = c.chart.timeScale();
+      if (c.range != null) {
+        const last = b[b.length - 1].time;
+        let from = c.range === Infinity ? b[0].time : c.range === "ytd" ? Date.UTC(new Date().getFullYear(), 0, 1) / 1000 + TZ : last - c.range;
+        ts.setVisibleRange({ from: Math.max(b[0].time, from), to: last });
+        c.range = null;
+      } else ts.setVisibleLogicalRange({ from: b.length - 160, to: b.length + 10 });
+    }
     c.draw && c.draw.redraw();
     legend(c);
   }
 
+  // ---------- легенда ----------
+  const fv = v => v == null || !isFinite(v) ? "—" : Math.abs(v) >= 1e9 ? (v / 1e9).toFixed(2) + "B" : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(2) + "M" : Math.abs(v) >= 1e4 ? (v / 1e3).toFixed(2) + "K" : Math.abs(v) >= 1 ? v.toFixed(2) : v.toPrecision(4);
   function legend(c, time) {
     const b = c.bars; if (!b.length) return;
     let i = b.length - 1;
     if (time != null) { const j = b.findIndex(x => x.time === time); if (j >= 0) i = j; }
-    const x = b[i], ch = (x.close / x.open - 1) * 100, cls = x.close >= x.open ? "up" : "down";
-    const f = v => v == null || !isFinite(v) ? "—" : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(2) + "M" : Math.abs(v) >= 1000 ? v.toFixed(2) : Math.abs(v) >= 1 ? v.toFixed(2) : v.toPrecision(4);
-    const cfg = state.cells[c.i];
-    c.legend.innerHTML = `<div class="t">${esc(short(cfg.symbol))} · ${IV_RU[state.interval]} · Hyperliquid
-      <span class="${cls}">О ${f(x.open)} В ${f(x.high)} Н ${f(x.low)} З ${f(x.close)} (${ch >= 0 ? "+" : ""}${ch.toFixed(2)}%) · V ${f(x.volume)}</span></div>` +
-      c.ind.map(d => `<div class="ind"><i style="background:${esc(d.color)}"></i>${(d.outs || []).map(o => `${esc(o.name)} ${f(o.data[i])}`).join(" · ")}</div>`).join("");
+    const cfg = state.cells[c.i], t = tick(cfg.symbol);
+    const key = JSON.stringify([cfg.symbol, state.interval, cfg.vol, c.ind.map(d => [d.inst.type, d.inst.hidden, d.inst.params, d.color, (d.outs || []).length])]);
+    if (c.legendKey !== key) {
+      c.legendKey = key;
+      const acts = (k, hidden) => `<span class="acts"><button data-act="eye" data-k="${k}" title="${hidden ? "Показать" : "Скрыть"}">${hidden ? ICO.eyeOff : ICO.eye}</button>${k === "vol" ? "" : `<button data-act="gear" data-k="${k}" title="Настройки">${ICO.gear}</button>`}<button data-act="del" data-k="${k}" title="Удалить">${ICO.x}</button></span>`;
+      const params = inst => { const v = Object.values({ ...window.INDICATORS[inst.type].params, ...inst.params }); return v.length ? " " + v.join(" ") : ""; };
+      c.legend.innerHTML = `<div class="t"><b>${esc(t.name || short(cfg.symbol))}</b><span class="lbl">· ${IV_RU[state.interval]} · Hyperliquid</span><span data-ohlc></span></div>` +
+        `<div class="row ${cfg.vol ? "" : "off"}"><span class="nm">Объём</span><span class="vals" data-vol></span>${acts("vol", !cfg.vol)}</div>` +
+        c.ind.map((d, n) => `<div class="row ${d.inst.hidden ? "off" : ""}"><span class="nm">${esc(d.def.name.replace(/\s*\(.*\)$/, ""))}${esc(params(d.inst))}</span>
+          <span class="vals">${(d.outs || []).map((o, k) => `<span data-v="${n}-${k}" style="color:${esc(k === 0 ? d.color : (d.series[k] && d.series[k].options().color) || "#999")}"></span>`).join(" ")}</span>${acts(n, d.inst.hidden)}</div>`).join("");
+      c.legendEls = { ohlc: c.legend.querySelector("[data-ohlc]"), vol: c.legend.querySelector("[data-vol]"), v: [...c.legend.querySelectorAll("[data-v]")] };
+    }
+    const x = b[i], prev = i ? b[i - 1].close : x.open, ch = x.close - prev, pc = ch / prev * 100, cls = x.close >= x.open ? "up" : "down";
+    const E = c.legendEls;
+    E.ohlc.className = cls;
+    E.ohlc.innerHTML = `<span class="lbl">О</span>${fv(x.open)} <span class="lbl">М</span>${fv(x.high)} <span class="lbl">Н</span>${fv(x.low)} <span class="lbl">З</span>${fv(x.close)} ${ch >= 0 ? "+" : ""}${fv(ch)} (${pc >= 0 ? "+" : ""}${pc.toFixed(2)}%)`;
+    E.vol.className = "vals " + cls; E.vol.textContent = fv(x.volume);
+    E.v.forEach(el => { const [n, k] = el.dataset.v.split("-").map(Number), o = c.ind[n]?.outs?.[k]; el.textContent = o ? fv(o.data[i]) : ""; });
+  }
+  function legendAction(c, e) {
+    const btn = e.target.closest("[data-act]"); if (!btn) return;
+    const cfg = state.cells[c.i], k = btn.dataset.k, act = btn.dataset.act;
+    if (k === "vol") {
+      if (act === "eye" || act === "del") { cfg.vol = !cfg.vol; save(); c.vol && c.vol.applyOptions({ visible: cfg.vol }); legend(c); }
+      return;
+    }
+    const n = +k, inst = cfg.inds[n]; if (!inst) return;
+    if (act === "del") { cfg.inds.splice(n, 1); save(); build(c); }
+    else if (act === "eye") { inst.hidden = !inst.hidden; save(); (c.ind[n]?.series || []).forEach(s => s.applyOptions({ visible: !inst.hidden })); legend(c); }
+    else if (act === "gear") indSettings(c, n);
+  }
+  function indSettings(c, n) {
+    const cfg = state.cells[c.i], inst = cfg.inds[n], def = window.INDICATORS[inst.type];
+    const p = { ...def.params, ...inst.params }, keys = Object.keys(p);
+    const color = inst.color || (c.ind[n] && c.ind[n].color) || COLORS[n % COLORS.length];
+    formDialog(def.name, [...keys.map(k => ({ label: k, value: p[k] })), { label: "Цвет", type: "color", value: color }], vals => {
+      keys.forEach((k, i) => { if (isFinite(vals[i])) inst.params[k] = vals[i]; });
+      inst.color = vals[keys.length]; save(); build(c);
+    });
+  }
+
+  // ---------- панель свойств рисунка ----------
+  function renderProps(c, d) {
+    if (!d) { c.props.classList.remove("open"); return; }
+    const hasText = ["text", "callout", "arrowup", "arrowdown"].includes(d.type), shape = ["rect", "ellipse", "triangle"].includes(d.type);
+    const noStyle = ["fib", "fibext", "fibchannel", "long", "short", "measure", "vprofile"].includes(d.type);
+    c.props.innerHTML =
+      (noStyle ? "" : `<input type="color" value="${esc(d.color || "#2962ff")}" title="Цвет">
+       <button data-p="width" title="Толщина"><span class="sw" style="height:${d.width || 2}px;color:var(--ink)"></span>&nbsp;${d.width || 2}px</button>
+       <button data-p="style" title="Стиль линии">${["━━", "╍╍", "┈┈"][d.style || 0]}</button>`) +
+      (shape ? `<button data-p="fill" class="${d.fill === false ? "" : "on"}" title="Заливка">▨</button>` : "") +
+      (hasText ? `<button data-p="text" title="Изменить текст">${ICO.text}</button>` : "") +
+      `<button data-p="lock" class="${d.locked ? "on" : ""}" title="${d.locked ? "Разблокировать" : "Заблокировать"}">${d.locked ? ICO.lock : ICO.unlock}</button>
+       <button data-p="clone" title="Клонировать">${ICO.clone}</button>
+       <button data-p="del" title="Удалить (Delete)">${ICO.trash}</button>
+       <button data-p="more" title="Ещё">${ICO.more}</button>`;
+    c.props.classList.add("open");
+  }
+  function propsAction(c, e) {
+    const b = e.target.closest("[data-p]"); if (!b || !c.draw) return;
+    const d = c.draw.selected(); if (!d) return;
+    const k = b.dataset.p;
+    if (k === "width") { const w = ((d.width || 2) % 4) + 1; c.draw.set({ width: w }); drawStyle.width = w; }
+    if (k === "style") c.draw.set({ style: ((d.style || 0) + 1) % 3 });
+    if (k === "fill") c.draw.set({ fill: d.fill === false });
+    if (k === "text") { const t = prompt("Текст:", d.text || ""); if (t != null) c.draw.set({ text: t }); }
+    if (k === "lock") c.draw.set({ locked: !d.locked });
+    if (k === "clone") c.draw.clone();
+    if (k === "del") c.draw.deleteSelected();
+    if (k === "more") { const r = b.getBoundingClientRect(); openMenu(drawingMenu(c, d), r.left, r.bottom + 4); }
+  }
+  function drawingMenu(c, d) {
+    return [
+      { label: "На передний план", action: () => c.draw.toFront() },
+      { label: "На задний план", action: () => c.draw.toBack() },
+      { label: d.locked ? "Разблокировать" : "Заблокировать", action: () => c.draw.set({ locked: !d.locked }) },
+      { label: "Скрыть", action: () => c.draw.set({ hidden: true }) },
+      { label: "Клонировать", action: () => c.draw.clone() },
+      { sep: true },
+      { label: "Удалить", danger: true, key: "Del", action: () => c.draw.deleteSelected() },
+    ];
+  }
+  function chartContext(c, d, x, y, pt) {
+    if (d) return openMenu(drawingMenu(c, d), x, y);
+    const items = [{ label: "Сбросить масштаб графика", key: "Alt+R", action: resetScale }];
+    if (pt) items.push({ label: `Горизонтальная линия на ${fv(pt.price)}`, action: () => addQuickLine(c, pt) },
+                       { label: `Скопировать цену ${fv(pt.price)}`, action: () => { navigator.clipboard?.writeText(String(+pt.price.toFixed(6))).catch(() => {}); toast("Цена скопирована"); } });
+    items.push({ sep: true }, { label: "Добавить индикатор…", action: openInd },
+      { label: "Показать скрытые рисунки", action: () => { (drawStore[state.cells[c.i].symbol] || []).forEach(q => delete q.hidden); store.set("fc_draw", drawStore); build(c); } },
+      { sep: true }, { label: "Удалить все рисунки", danger: true, action: () => c.draw && c.draw.clear() },
+      { label: "Удалить все индикаторы", danger: true, action: () => { state.cells[c.i].inds = []; save(); build(c); } });
+    openMenu(items, x, y);
+  }
+  function addQuickLine(c, pt) {
+    const list = drawStore[state.cells[c.i].symbol] = drawStore[state.cells[c.i].symbol] || [];
+    list.push({ id: Date.now(), type: "hline", color: drawStyle.color, width: drawStyle.width, style: 0, pts: [{ ...pt }] });
+    store.set("fc_draw", drawStore); build(c);
   }
 
   // живое обновление свечей
@@ -219,136 +391,189 @@
   }
   setInterval(live, LIVE_MS);
 
-  // ---------- панель рисования ----------
-  const svg = d => `<svg viewBox="0 0 18 18"><path d="${d}"/></svg>`;
-  $("draw").innerHTML = window.Drawings.TOOLS.map(t => `<button data-tool="${t.id}" title="${esc(t.name)}">${svg(t.icon)}</button>`).join("") +
-    `<hr><button id="dMagnet" title="Магнит: привязка к O/H/L/C свечи">${svg("M4 3v6a5 5 0 0010 0V3M4 3h3v6M14 3h-3v6")}</button>
-     <input type="color" id="dColor" value="#2962ff" title="Цвет (новых и выбранного рисунка)">
-     <button id="dDel" title="Удалить выбранный (Delete)">${svg("M3 5h12M7 5V3h4v2M5 5l1 10h6l1-10")}</button>
-     <button id="dClear" title="Удалить все рисунки на этом тикере">${svg("M3 3l12 12M15 3L3 15")}</button>`;
-  function setTool(t) {
-    tool = t;
-    document.querySelectorAll("#draw [data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === t));
+  // ---------- панель инструментов ----------
+  const ic = inner => `<svg class="i" viewBox="0 0 28 28">${inner}</svg>`;
+  function renderTools() {
+    const groupBtn = g => {
+      const cur = D.TOOLS[state.lastTool[g.id]] || g.tools[0], on = D.TOOLS[tool]?.group === g.id;
+      return `<div class="tb ${on ? "on" : ""}" data-group="${g.id}"><button class="main" data-tool="${cur.id}" title="${esc(cur.name)}">${ic(cur.icon)}</button><button class="more" data-more="${g.id}" title="${esc(g.name)}">›</button></div>`;
+    };
+    $("tools").innerHTML =
+      `<div class="tb ${tool === "cursor" ? "on" : ""}"><button class="main" data-tool="cursor" title="Курсор (Esc)">${ic(D.TOOLS.cursor.icon)}</button></div>` +
+      D.GROUPS.map(groupBtn).join("") + "<hr>" +
+      `<div class="tb ${tool === "measure" ? "on" : ""}"><button class="main" data-tool="measure" title="Линейка">${ic(ICO.ruler)}</button></div>
+       <div class="tb ${magnet ? "on" : ""}"><button class="main" data-act="magnet" title="Магнит: притягивать к О/М/Н/З свечи">${ic(ICO.magnet)}</button></div>
+       <div class="tb ${lockAll ? "on" : ""}"><button class="main" data-act="lock" title="Заблокировать все рисунки">${ic(ICO.lockAll)}</button></div>
+       <div class="tb ${hideAll ? "on" : ""}"><button class="main" data-act="hide" title="Скрыть все рисунки">${ic(ICO.eyeAll)}</button></div>
+       <div class="tb"><button class="main" data-act="trash" title="Удалить объекты">${ic(ICO.trashAll)}</button></div>`;
   }
-  $("draw").addEventListener("click", e => {
+  function groupMenu(gid, x, y) {
+    const g = D.GROUPS.find(q => q.id === gid);
+    openMenu([{ header: g.name }, ...g.tools.map(t => ({ label: t.name, icon: ic(t.icon), key: t.key ? `Alt+${t.key}` : "", on: tool === t.id,
+      action: () => { state.lastTool[gid] = t.id; save(); setTool(t.id); } }))], x, y);
+  }
+  function setTool(t) {
+    tool = t; renderTools();
+    cells.forEach(c => c.box && (c.box.style.cursor = t === "cursor" ? "" : "crosshair"));
+  }
+  $("tools").addEventListener("click", e => {
+    const more = e.target.closest("[data-more]");
+    if (more) { const r = more.closest(".tb").getBoundingClientRect(); return groupMenu(more.dataset.more, r.right + 6, r.top); }
     const b = e.target.closest("button"); if (!b) return;
-    if (b.dataset.tool) { activeCell().draw && activeCell().draw.cancel(); setTool(b.dataset.tool); }
-    else if (b.id === "dMagnet") { magnet = !magnet; b.classList.toggle("on", magnet); }
-    else if (b.id === "dDel") activeCell().draw && activeCell().draw.deleteSelected();
-    else if (b.id === "dClear") { const c = activeCell(); if (c.draw && confirm("Удалить все рисунки на " + short(state.cells[c.i].symbol) + "?")) c.draw.clear(); }
+    const c = activeCell();
+    if (b.dataset.tool) {
+      c.draw && c.draw.cancel();
+      const t = b.dataset.tool, g = D.TOOLS[t]?.group;
+      if (g && tool === t) { const r = b.getBoundingClientRect(); return groupMenu(g, r.right + 6, r.top); }
+      return setTool(t);
+    }
+    const a = b.dataset.act;
+    if (a === "magnet") { magnet = !magnet; state.magnet = magnet; save(); renderTools(); toast(magnet ? "Магнит включён: точки притягиваются к О/М/Н/З свечей" : "Магнит выключен"); }
+    if (a === "lock") { lockAll = !lockAll; renderTools(); toast(lockAll ? "Все рисунки заблокированы" : "Рисунки разблокированы"); }
+    if (a === "hide") { hideAll = !hideAll; renderTools(); cells.forEach(q => q.draw && q.draw.redraw()); }
+    if (a === "trash") { const r = b.getBoundingClientRect(); openMenu([
+      { label: `Удалить рисунки (${c.draw ? c.draw.count() : 0})`, danger: true, action: () => c.draw && c.draw.clear() },
+      { label: `Удалить индикаторы (${acfg().inds.length})`, danger: true, action: () => { acfg().inds = []; save(); build(c); } },
+      { label: "Удалить всё", danger: true, action: () => { c.draw && c.draw.clear(); acfg().inds = []; save(); build(c); } }], r.right + 6, r.top); }
   });
-  $("dColor").addEventListener("input", e => { drawColor = e.target.value; activeCell().draw && activeCell().draw.setColor(drawColor); });
+  $("tools").addEventListener("contextmenu", e => {
+    const tb = e.target.closest("[data-group]"); if (!tb) return;
+    e.preventDefault(); const r = tb.getBoundingClientRect(); groupMenu(tb.dataset.group, r.right + 6, r.top);
+  });
+
+  // ---------- клавиатура ----------
+  const KEYS = {}; Object.values(D.TOOLS).forEach(t => { if (t.key) KEYS["Key" + t.key] = t.id; });
   document.addEventListener("keydown", e => {
     if (e.target.matches("input, textarea, select")) return;
     const c = activeCell();
-    if (e.key === "Escape") { c.draw && c.draw.cancel(); setTool("cursor"); $("modal").classList.remove("open"); }
-    if ((e.key === "Delete" || e.key === "Backspace") && c.draw && c.draw.deleteSelected()) e.preventDefault();
+    if (e.key === "Escape") { c.draw && c.draw.cancel(); setTool("cursor"); closeMenu(); document.querySelectorAll(".modal.open").forEach(m => m.classList.remove("open")); return; }
+    if ((e.key === "Delete" || e.key === "Backspace") && c.draw && c.draw.deleteSelected()) { e.preventDefault(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.code === "KeyZ") { e.preventDefault(); e.shiftKey ? c.draw?.redo() : c.draw?.undo(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.code === "KeyY") { e.preventDefault(); c.draw?.redo(); return; }
+    if (e.altKey && e.code === "KeyR" && !e.shiftKey) { e.preventDefault(); resetScale(); return; }
+    if (e.altKey && KEYS[e.code]) { e.preventDefault(); setTool(KEYS[e.code]); return; }
+    if (e.altKey && e.shiftKey && e.code === "KeyR") { e.preventDefault(); setTool("rect"); }
   });
-  setTool("cursor");
 
   // ---------- шапка ----------
+  function updateHeader() {
+    const cfg = acfg();
+    $("symName").textContent = short(cfg.symbol);
+    $("tvBtn").classList.toggle("on", cfg.mode === "tv");
+    const ct = CTYPES.find(x => x[0] === state.ctype) || CTYPES[0];
+    $("ctypeBtn").innerHTML = `<svg class="s" viewBox="0 0 18 18"><path d="${ct[2]}"/></svg>`;
+    $("ctypeBtn").title = ct[1];
+    const ivs = IV_FAV.includes(state.interval) ? IV_FAV : [...IV_FAV, state.interval];
+    $("intervals").innerHTML = ivs.map(k => `<button class="hb ${k === state.interval ? "on" : ""}" data-iv="${k}">${IV_RU[k]}</button>`).join("") +
+      `<button class="hb" data-ivmore title="Все интервалы">▾</button>`;
+    $("layoutBtn").innerHTML = `<svg class="s" viewBox="0 0 18 18"><path d="${state.layout === 1 ? "M2 3h14v12H2z" : state.layout === 2 ? "M2 3h14v12H2zM9 3v12" : "M2 3h14v12H2zM9 3v12M2 9h14"}"/></svg>`;
+    $("pctBtn").classList.toggle("on", state.scale === 2);
+    $("logBtn").classList.toggle("on", state.scale === 1);
+    updateUndo();
+  }
+  function updateUndo() { /* кнопки всегда активны: история в рисунках */ }
   function applyLayout() {
     $("charts").className = "charts l" + state.layout;
     cells.forEach((c, i) => { c.el.classList.toggle("hidden", i >= state.layout); c.el.classList.toggle("active", i === state.active); });
-    document.querySelectorAll("#layout button").forEach(b => b.classList.toggle("on", +b.dataset.l === state.layout));
-    $("modeBtn").classList.toggle("on", state.cells[state.active].mode === "tv");
-    $("logBtn").classList.toggle("on", state.log);
+    updateHeader();
   }
   function setActive(i) { if (state.active === i) return; state.active = i; save(); applyLayout(); renderList(); }
-  window.addEventListener("blur", () => setTimeout(() => {
-    const cell = document.activeElement?.closest?.(".cell");
-    if (cell) setActive(+cell.dataset.i);
-  }, 0));
+  window.addEventListener("blur", () => setTimeout(() => { const cell = document.activeElement?.closest?.(".cell"); if (cell) setActive(+cell.dataset.i); }, 0));
   const rebuildAll = () => { for (let i = 0; i < state.layout; i++) build(cells[i]); };
+  function setInterval2(iv) { state.interval = iv; save(); updateHeader(); rebuildAll(); }
 
-  $("layout").addEventListener("click", e => {
-    const l = +e.target.dataset.l; if (!l) return;
-    const prev = state.layout; state.layout = l;
-    if (state.active >= l) state.active = 0;
-    save(); applyLayout();
-    for (let i = prev; i < l; i++) build(cells[i]);
-  });
-  $("intervals").innerHTML = Object.keys(IV).map(k => `<button data-iv="${k}">${IV_RU[k]}</button>`).join("");
-  const markIv = () => document.querySelectorAll("#intervals button").forEach(b => b.classList.toggle("on", b.dataset.iv === state.interval));
   $("intervals").addEventListener("click", e => {
-    const iv = e.target.dataset.iv; if (!iv) return;
-    state.interval = iv; save(); markIv(); rebuildAll();
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.iv) return setInterval2(b.dataset.iv);
+    const r = b.getBoundingClientRect();
+    openMenu([{ header: "Минуты" }, ...["1m", "3m", "5m", "15m", "30m"].map(k => ({ label: IV_RU[k].replace("м", " минута"), on: k === state.interval, action: () => setInterval2(k) })),
+      { header: "Часы" }, ...["1h", "2h", "4h", "8h", "12h"].map(k => ({ label: IV_RU[k].replace("ч", " час"), on: k === state.interval, action: () => setInterval2(k) })),
+      { header: "Дни" }, ...["1d", "3d", "1w", "1M"].map(k => ({ label: { "1d": "1 день", "3d": "3 дня", "1w": "1 неделя", "1M": "1 месяц" }[k], on: k === state.interval, action: () => setInterval2(k) }))], r.left, r.bottom + 4);
   });
-  $("ctype").value = state.ctype;
-  $("ctype").addEventListener("change", e => { state.ctype = e.target.value; save(); rebuildAll(); });
-  $("logBtn").addEventListener("click", () => {
-    state.log = !state.log; save(); applyLayout();
-    cells.forEach(c => c.chart && c.chart.applyOptions({ rightPriceScale: { mode: state.log ? 1 : 0 } }));
+  $("ctypeBtn").addEventListener("click", e => {
+    const r = e.currentTarget.getBoundingClientRect();
+    openMenu(CTYPES.map(([k, n, d]) => ({ label: n, icon: `<svg class="s" viewBox="0 0 18 18"><path d="${d}"/></svg>`, on: k === state.ctype, action: () => { state.ctype = k; save(); updateHeader(); rebuildAll(); } })), r.left, r.bottom + 4);
   });
-  $("fitBtn").addEventListener("click", () => {
-    const c = activeCell(); if (!c.chart) return;
-    c.chart.priceScale("right").applyOptions({ autoScale: true });
-    c.chart.timeScale().setVisibleLogicalRange({ from: c.bars.length - 200, to: c.bars.length + 12 });
+  $("layoutBtn").addEventListener("click", e => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const set = l => { const prev = state.layout; state.layout = l; if (state.active >= l) state.active = 0; save(); applyLayout(); for (let i = prev; i < l; i++) build(cells[i]); };
+    openMenu([{ label: "1 график", on: state.layout === 1, action: () => set(1) }, { label: "2 графика", on: state.layout === 2, action: () => set(2) }, { label: "4 графика", on: state.layout === 4, action: () => set(4) }], r.left - 120, r.bottom + 4);
   });
+  $("undoBtn").addEventListener("click", () => activeCell().draw?.undo());
+  $("redoBtn").addEventListener("click", () => activeCell().draw?.redo());
+  $("tvBtn").addEventListener("click", () => { const cfg = acfg(); cfg.mode = cfg.mode === "tv" ? "own" : "tv"; save(); build(activeCell()); });
+  $("charts").addEventListener("click", e => { const i = e.target.dataset.tv; if (i == null) return; state.cells[i].mode = "tv"; save(); build(cells[i]); });
   $("shotBtn").addEventListener("click", () => {
     const c = activeCell(); if (!c.chart) return;
-    const a = document.createElement("a");
-    a.href = c.chart.takeScreenshot().toDataURL("image/png");
-    a.download = `${short(state.cells[c.i].symbol)}_${state.interval}.png`; a.click();
+    const a = document.createElement("a"); a.href = c.chart.takeScreenshot().toDataURL("image/png");
+    a.download = `${short(acfg().symbol)}_${state.interval}.png`; a.click(); toast("Скриншот сохранён");
   });
-  $("modeBtn").addEventListener("click", () => {
-    const cfg = state.cells[state.active];
-    cfg.mode = cfg.mode === "tv" ? "own" : "tv"; save(); applyLayout(); build(activeCell());
-  });
-  $("charts").addEventListener("click", e => {
-    const i = e.target.dataset.tv; if (i == null) return;
-    state.cells[i].mode = "tv"; save(); applyLayout(); build(cells[i]);
+  $("setBtn").addEventListener("click", () => {
+    const s = state.settings;
+    formDialog("Настройки графика", [{ label: "Растущая свеча", type: "color", value: s.up }, { label: "Падающая свеча", type: "color", value: s.down },
+      { label: "Фон", type: "color", value: s.bg }, { label: "Сетка", type: "check", value: s.grid }], v => {
+      Object.assign(s, { up: v[0], down: v[1], bg: v[2], grid: v[3] }); save(); rebuildAll();
+    });
   });
 
-  // ---------- окно индикаторов ----------
-  function renderAll() {
-    const q = $("mSearch").value.trim().toLowerCase();
-    const items = Object.entries(window.INDICATORS).filter(([k, d]) => !q || d.name.toLowerCase().includes(q) || k.toLowerCase().includes(q));
-    const gs = [...new Set(items.map(([, d]) => d.group))];
-    $("mAll").innerHTML = gs.map(g => `<div class="gh">${esc(g)}</div>` + items.filter(([, d]) => d.group === g)
-      .map(([k, d]) => `<div class="add" data-add="${k}"><span>${esc(d.name)}</span><span>+</span></div>`).join("")).join("")
-      || `<div style="color:var(--mute);padding:8px">Не найдено</div>`;
+  // ---------- нижняя панель ----------
+  $("ranges").innerHTML = RANGES.map(([n], i) => `<button data-r="${i}">${n}</button>`).join("");
+  $("ranges").addEventListener("click", e => {
+    const i = e.target.dataset.r; if (i == null) return;
+    const [, secs, iv] = RANGES[i], c = activeCell();
+    c.range = secs == null ? "ytd" : secs;
+    if (state.interval !== iv) { state.interval = iv; save(); updateHeader(); for (let k = 0; k < state.layout; k++) if (k !== c.i) build(cells[k]); }
+    build(c);
+  });
+  function resetScale() { const c = activeCell(); if (!c.chart) return; c.chart.priceScale("right", 0).applyOptions({ autoScale: true }); c.chart.timeScale().setVisibleLogicalRange({ from: c.bars.length - 160, to: c.bars.length + 10 }); }
+  const setScale = m => { state.scale = state.scale === m ? 0 : m; save(); updateHeader(); cells.forEach(c => c.chart && c.chart.priceScale("right", 0).applyOptions({ mode: state.scale })); };
+  $("pctBtn").addEventListener("click", () => setScale(2));
+  $("logBtn").addEventListener("click", () => setScale(1));
+  $("autoBtn").addEventListener("click", () => { cells.forEach(c => c.chart && c.chart.panes().forEach((_, k) => c.chart.priceScale("right", k).applyOptions({ autoScale: true }))); toast("Автомасштаб"); });
+  const off = -new Date().getTimezoneOffset() / 60;
+  setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString("ru-RU") + ` (UTC${off >= 0 ? "+" : ""}${off})`; }, 1000);
+
+  // ---------- индикаторы ----------
+  let indCat = "Все";
+  function openInd() {
+    $("indCount").textContent = "· " + Object.keys(window.INDICATORS).length + " шт., без ограничений";
+    $("indSearch").value = ""; indCat = "Все"; renderInd();
+    $("indModal").classList.add("open"); setTimeout(() => $("indSearch").focus(), 30);
   }
-  function openModal() {
-    const cfg = state.cells[state.active];
-    $("mFor").textContent = "· " + short(cfg.symbol) + " · всего " + Object.keys(window.INDICATORS).length + (cfg.mode === "tv" ? " (выключи режим TradingView)" : "");
-    $("mSearch").value = ""; renderAll(); renderActive();
-    $("modal").classList.add("open"); setTimeout(() => $("mSearch").focus(), 50);
+  function renderInd() {
+    const q = $("indSearch").value.trim().toLowerCase(), E = Object.entries(window.INDICATORS);
+    const cats = ["Все", ...new Set(E.map(([, d]) => d.group))];
+    $("indCats").innerHTML = cats.map(g => `<div class="${g === indCat ? "on" : ""}" data-cat="${esc(g)}">${esc(g)}</div>`).join("");
+    const items = E.filter(([k, d]) => (q || indCat === "Все" || d.group === indCat) && (!q || d.name.toLowerCase().includes(q) || k.toLowerCase().includes(q)));
+    const on = acfg().inds.map(x => x.type);
+    $("indItems").innerHTML = items.map(([k, d]) => `<div class="it" data-add="${k}"><span>${esc(d.name)}</span><small>${on.includes(k) ? "✓ на графике" : esc(d.group)}</small></div>`).join("")
+      || `<div class="it"><small>Ничего не найдено</small></div>`;
   }
-  function renderActive() {
-    const inds = state.cells[state.active].inds;
-    $("mAct").innerHTML = inds.length ? inds.map((inst, n) => {
-      const d = window.INDICATORS[inst.type]; if (!d) return "";
-      const p = { ...d.params, ...inst.params };
-      return `<div class="act" data-n="${n}">
-        <div class="top"><input type="color" data-color value="${esc(inst.color || (d.calc.length, COLORS[n % COLORS.length]))}">${esc(d.name)}<button data-rm title="Удалить">×</button></div>
-        ${Object.keys(p).length ? `<div class="ps">${Object.entries(p).map(([k, v]) =>
-          `<label>${esc(k)}<input type="number" step="any" data-p="${esc(k)}" value="${esc(v)}"></label>`).join("")}</div>` : ""}
-      </div>`;
-    }).join("") : `<div style="color:var(--mute);padding:8px">Пока пусто — добавь слева</div>`;
-  }
-  const rebuildActive = () => { save(); if (state.cells[state.active].mode !== "tv") build(activeCell()); };
-  $("indBtn").addEventListener("click", openModal);
-  $("mSearch").addEventListener("input", renderAll);
-  $("mClose").addEventListener("click", () => $("modal").classList.remove("open"));
-  $("modal").addEventListener("click", e => { if (e.target.id === "modal") $("modal").classList.remove("open"); });
-  $("mAll").addEventListener("click", e => {
+  $("indBtn").addEventListener("click", openInd);
+  $("indSearch").addEventListener("input", renderInd);
+  $("indCats").addEventListener("click", e => { const g = e.target.dataset.cat; if (g) { indCat = g; renderInd(); } });
+  $("indItems").addEventListener("click", e => {
     const k = e.target.closest("[data-add]")?.dataset.add; if (!k) return;
-    const inds = state.cells[state.active].inds;
-    inds.push({ type: k, params: {} });
-    renderActive(); rebuildActive();
+    acfg().inds.push({ type: k, params: {} }); save(); renderInd();
+    if (acfg().mode === "tv") { acfg().mode = "own"; }
+    build(activeCell()); toast(`${window.INDICATORS[k].name} добавлен`);
   });
-  $("mAct").addEventListener("click", e => {
-    if (!e.target.matches("[data-rm]")) return;
-    state.cells[state.active].inds.splice(+e.target.closest(".act").dataset.n, 1);
-    renderActive(); rebuildActive();
+
+  // ---------- поиск инструмента ----------
+  function renderSym() {
+    const q = $("symSearch").value.trim().toLowerCase();
+    const items = all().filter(t => !q || t.tv.toLowerCase().includes(q) || (t.name || "").toLowerCase().includes(q));
+    $("symItems").innerHTML = items.map(t => `<div class="it" data-sym="${esc(t.tv)}"><span><b>${esc(short(t.tv))}</b> &nbsp;${esc(t.name || "")}</span><small>${esc(t.group || "")} · ${esc(t.tv.split(":")[0])}</small></div>`).join("")
+      || `<div class="it"><small>Не найдено. Добавь тикер в списке справа.</small></div>`;
+  }
+  $("symBtn").addEventListener("click", () => { $("symSearch").value = ""; renderSym(); $("symModal").classList.add("open"); setTimeout(() => $("symSearch").focus(), 30); });
+  $("symSearch").addEventListener("input", renderSym);
+  $("symSearch").addEventListener("keydown", e => { if (e.key === "Enter") $("symItems").querySelector("[data-sym]")?.click(); });
+  $("symItems").addEventListener("click", e => {
+    const s = e.target.closest("[data-sym]")?.dataset.sym; if (!s) return;
+    $("symModal").classList.remove("open"); openSymbol(s);
   });
-  $("mAct").addEventListener("change", e => {
-    const inst = state.cells[state.active].inds[+e.target.closest(".act").dataset.n]; if (!inst) return;
-    if (e.target.dataset.color != null) inst.color = e.target.value;
-    else if (e.target.dataset.p) { const v = +e.target.value; if (isFinite(v)) inst.params[e.target.dataset.p] = v; }
-    rebuildActive();
-  });
+  function openSymbol(s) { acfg().symbol = s; save(); build(activeCell()); renderList(); }
 
   // ---------- список активов ----------
   function fmtPrice(p) {
@@ -362,23 +587,20 @@
   }
   function renderList() {
     const q = query.trim().toLowerCase();
-    const items = all().filter(t => (tab === "Все" || (t.group || "Другое") === tab) &&
-      (!q || t.tv.toLowerCase().includes(q) || (t.name || "").toLowerCase().includes(q)));
-    const cur = state.cells[state.active].symbol;
+    const items = all().filter(t => (tab === "Все" || (t.group || "Другое") === tab) && (!q || t.tv.toLowerCase().includes(q) || (t.name || "").toLowerCase().includes(q)));
+    const cur = acfg().symbol;
     let html = "";
     for (const g of groups()) {
       const rows = items.filter(t => (t.group || "Другое") === g);
       if (!rows.length) continue;
       if (tab === "Все") html += `<div class="grp">${esc(g)}</div>`;
       html += rows.map(t => {
-        const p = prices[t.hl], ch = p && p.prev ? (p.px / p.prev - 1) * 100 : null;
-        const cls = ch == null ? "" : ch >= 0 ? "up" : "down";
-        return `<div class="row ${t.tv === cur ? "sel" : ""}" data-tv="${esc(t.tv)}">
+        const p = prices[t.hl], ch = p && p.prev ? (p.px / p.prev - 1) * 100 : null, cls = ch == null ? "" : ch >= 0 ? "up" : "down";
+        return `<div class="wrow ${t.tv === cur ? "sel" : ""}" data-tv="${esc(t.tv)}">
           <span class="sym">${esc(short(t.tv))}<small>${esc(t.name || t.tv)}</small></span>
-          <span class="num ${cls}">${fmtPrice(p && p.px)}</span>
+          <span class="num">${fmtPrice(p && p.px)}</span>
           <span class="num ${cls}">${ch == null ? "—" : (ch >= 0 ? "+" : "") + ch.toFixed(2) + "%"}</span>
-          ${t.custom ? `<button class="del" data-del="${esc(t.tv)}" title="Удалить">×</button>` : "<span></span>"}
-        </div>`;
+          ${t.custom ? `<button class="del" data-del="${esc(t.tv)}" title="Удалить">×</button>` : "<span></span>"}</div>`;
       }).join("");
     }
     $("list").innerHTML = html || `<div class="grp">Ничего не найдено</div>`;
@@ -388,21 +610,17 @@
   $("list").addEventListener("click", e => {
     const del = e.target.dataset.del;
     if (del) { custom = custom.filter(t => t.tv !== del); store.set("fc_custom", custom); renderTabs(); renderList(); return; }
-    const row = e.target.closest(".row"); if (!row) return;
-    state.cells[state.active].symbol = row.dataset.tv; save();
-    build(activeCell()); renderList();
+    const row = e.target.closest(".wrow"); if (row) openSymbol(row.dataset.tv);
   });
   $("addForm").addEventListener("submit", e => {
     e.preventDefault();
     const f = new FormData(e.target);
-    const t = { tv: f.get("tv").trim().toUpperCase(), name: f.get("name").trim(),
-                group: f.get("group").trim() || "Мои", hl: f.get("hl").trim() || undefined };
+    const t = { tv: f.get("tv").trim().toUpperCase(), name: f.get("name").trim(), group: f.get("group").trim() || "Мои", hl: f.get("hl").trim() || undefined };
     if (!t.tv || all().some(x => x.tv === t.tv)) return;
     custom.push(t); store.set("fc_custom", custom);
     e.target.reset(); renderTabs(); renderList(); refreshPrices();
   });
 
-  // цены в списке — каждые 5 минут
   async function refreshPrices() {
     nextAt = Date.now() + LIST_MS;
     const dexes = [...new Set(all().filter(t => t.hl).map(t => t.hl.includes(":") ? t.hl.split(":")[0] : ""))];
@@ -410,29 +628,25 @@
     await Promise.all(dexes.map(async dex => {
       try {
         const [meta, ctxs] = await hl(dex ? { type: "metaAndAssetCtxs", dex } : { type: "metaAndAssetCtxs" });
-        meta.universe.forEach((u, i) => {
-          const c = ctxs[i]; if (!c) return;
-          const v = { px: +(c.markPx ?? c.midPx), prev: +c.prevDayPx };
-          next[u.name] = v;
-          if (dex && !u.name.includes(":")) next[dex + ":" + u.name] = v;
-        });
+        meta.universe.forEach((u, i) => { const c = ctxs[i]; if (!c) return;
+          const v = { px: +(c.markPx ?? c.midPx), prev: +c.prevDayPx }; next[u.name] = v;
+          if (dex && !u.name.includes(":")) next[dex + ":" + u.name] = v; });
         ok++;
       } catch (err) { console.warn("HL", dex || "main", err); }
     }));
     if (ok) { prices = next; $("upd").dataset.time = new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }); }
-    renderList(); tick();
+    renderList(); tickList();
   }
-  function tick() {
-    const left = Math.max(0, nextAt - Date.now());
-    const m = Math.floor(left / 60000), s = Math.floor(left % 60000 / 1000), t = $("upd").dataset.time;
+  function tickList() {
+    const left = Math.max(0, nextAt - Date.now()), m = Math.floor(left / 60000), s = Math.floor(left % 60000 / 1000), t = $("upd").dataset.time;
     $("upd").textContent = (t ? `Обновлено ${t}` : "Цены недоступны") + ` · ${m}:${String(s).padStart(2, "0")}`;
     if (left === 0) refreshPrices();
   }
   $("refresh").addEventListener("click", refreshPrices);
-  setInterval(tick, 1000);
+  setInterval(tickList, 1000);
 
   // ---------- старт ----------
   for (let i = 0; i < 4; i++) cells.push(makeCell(i));
-  applyLayout(); markIv(); rebuildAll();
+  renderTools(); applyLayout(); rebuildAll();
   renderTabs(); renderList(); refreshPrices();
 }
