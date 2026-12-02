@@ -1,0 +1,37 @@
+// Список активов. Чтобы добавить новый — скопируй строку и поменяй значения.
+// tv    — символ в TradingView (как в их поиске)
+// hl    — монета на Hyperliquid для цены в списке (крипта: "BTC", акции: "xyz:NVDA"); можно не указывать
+// group — в какой вкладке показывать
+
+window.TICKERS = [
+  // Крипта
+  { tv: "BINANCE:BTCUSDT.P",  name: "Bitcoin",   group: "Крипта", hl: "BTC" },
+  { tv: "BINANCE:ETHUSDT.P",  name: "Ethereum",  group: "Крипта", hl: "ETH" },
+  { tv: "BINANCE:SOLUSDT.P",  name: "Solana",    group: "Крипта", hl: "SOL" },
+  { tv: "BINANCE:XRPUSDT.P",  name: "XRP",       group: "Крипта", hl: "XRP" },
+  { tv: "BINANCE:BNBUSDT.P",  name: "BNB",       group: "Крипта", hl: "BNB" },
+  { tv: "BINANCE:DOGEUSDT.P", name: "Dogecoin",  group: "Крипта", hl: "DOGE" },
+  { tv: "BYBIT:HYPEUSDT.P",   name: "Hyperliquid", group: "Крипта", hl: "HYPE" },
+
+  // Tech акции
+  { tv: "NASDAQ:NVDA",  name: "NVIDIA",     group: "Tech акции", hl: "xyz:NVDA" },
+  { tv: "NASDAQ:AAPL",  name: "Apple",      group: "Tech акции", hl: "xyz:AAPL" },
+  { tv: "NASDAQ:MSFT",  name: "Microsoft",  group: "Tech акции", hl: "xyz:MSFT" },
+  { tv: "NASDAQ:GOOGL", name: "Alphabet",   group: "Tech акции", hl: "xyz:GOOGL" },
+  { tv: "NASDAQ:AMZN",  name: "Amazon",     group: "Tech акции", hl: "xyz:AMZN" },
+  { tv: "NASDAQ:META",  name: "Meta",       group: "Tech акции", hl: "xyz:META" },
+  { tv: "NASDAQ:TSLA",  name: "Tesla",      group: "Tech акции", hl: "xyz:TSLA" },
+  { tv: "NASDAQ:AMD",   name: "AMD",        group: "Tech акции", hl: "xyz:AMD" },
+  { tv: "NASDAQ:AVGO",  name: "Broadcom",   group: "Tech акции", hl: "xyz:AVGO" },
+  { tv: "NYSE:TSM",     name: "TSMC",       group: "Tech акции", hl: "xyz:TSM" },
+  { tv: "NASDAQ:MU",    name: "Micron",     group: "Tech акции", hl: "xyz:MU" },
+  { tv: "NASDAQ:SNDK",  name: "SanDisk",    group: "Tech акции", hl: "xyz:SNDK" },
+  { tv: "NASDAQ:INTC",  name: "Intel",      group: "Tech акции", hl: "xyz:INTC" },
+  { tv: "NASDAQ:NFLX",  name: "Netflix",    group: "Tech акции", hl: "xyz:NFLX" },
+  { tv: "NASDAQ:PLTR",  name: "Palantir",   group: "Tech акции", hl: "xyz:PLTR" },
+  { tv: "NYSE:ORCL",    name: "Oracle",     group: "Tech акции", hl: "xyz:ORCL" },
+  { tv: "NYSE:CRM",     name: "Salesforce", group: "Tech акции", hl: "xyz:CRM" },
+  { tv: "NASDAQ:COIN",  name: "Coinbase",   group: "Tech акции", hl: "xyz:COIN" },
+  { tv: "NASDAQ:MSTR",  name: "Strategy",   group: "Tech акции", hl: "xyz:MSTR" },
+  { tv: "NASDAQ:HOOD",  name: "Robinhood",  group: "Tech акции", hl: "xyz:HOOD" },
+];

@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Free Charts</title>
+<style>
+  :root { --bg:#131722; --panel:#1e222d; --line:#2a2e39; --ink:#d1d4dc; --mute:#787b86;
+          --blue:#2962ff; --up:#089981; --down:#f23645; }
+  * { box-sizing: border-box; min-width: 0; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+               font: 13px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  button, input, select { font: inherit; color: inherit; }
+
+  .app { display: grid; grid-template-rows: 44px 1fr; grid-template-columns: 1fr 320px; height: 100vh; }
+  header { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 0 12px;
+           background: var(--panel); border-bottom: 1px solid var(--line); }
+  header b { font-size: 15px; margin-right: 12px; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+  .seg button { background: none; border: 0; padding: 5px 10px; cursor: pointer; }
+  .seg button.on { background: var(--blue); color: #fff; }
+  select { background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; }
+  .hint { margin-left: auto; color: var(--mute); }
+
+  .charts { display: grid; gap: 2px; background: var(--line); }
+  .charts.l1 { grid-template: 1fr / 1fr; }
+  .charts.l2 { grid-template: 1fr / 1fr 1fr; }
+  .charts.l4 { grid-template: 1fr 1fr / 1fr 1fr; }
+  .cell { position: relative; background: var(--bg); outline: 2px solid transparent; outline-offset: -2px; }
+  .cell.active { outline-color: var(--blue); }
+  .cell > div { position: absolute; inset: 0; }
+  .cell.hidden { display: none; }
+
+  aside { display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); }
+  .tools { padding: 10px; display: grid; gap: 8px; border-bottom: 1px solid var(--line); }
+  .tools input { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 7px 9px; }
+  .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  .tabs button { background: none; border: 1px solid var(--line); border-radius: 12px; padding: 3px 10px; cursor: pointer; }
+  .tabs button.on { border-color: var(--blue); color: #fff; background: var(--blue); }
+
+  .head, .row { display: grid; grid-template-columns: 1fr 90px 64px 18px; gap: 6px; align-items: center; padding: 0 10px; }
+  .head { color: var(--mute); font-size: 11px; padding-top: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .list { overflow-y: auto; flex: 1; }
+  .grp { padding: 8px 10px 4px; color: var(--mute); font-size: 11px; text-transform: uppercase; }
+  .row { height: 38px; cursor: pointer; }
+  .row:hover { background: var(--line); }
+  .row.sel { background: rgba(41,98,255,.15); }
+  .sym { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sym small { display: block; font-weight: 400; color: var(--mute); font-size: 11px; }
+  .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .up { color: var(--up); } .down { color: var(--down); }
+  .del { background: none; border: 0; color: var(--mute); cursor: pointer; padding: 0; visibility: hidden; }
+  .row:hover .del { visibility: visible; }
+
+  .foot { border-top: 1px solid var(--line); padding: 8px 10px; display: grid; gap: 8px; }
+  .status { display: flex; justify-content: space-between; color: var(--mute); }
+  .status button { background: none; border: 0; color: var(--blue); cursor: pointer; padding: 0; }
+  details summary { cursor: pointer; color: var(--blue); }
+  form { display: grid; gap: 6px; margin-top: 8px; }
+  form input, form select { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; }
+  form button { background: var(--blue); border: 0; color: #fff; border-radius: 4px; padding: 7px; cursor: pointer; }
+
+  @media (max-width: 800px) {
+    .app { grid-template-columns: 1fr; grid-template-rows: 44px 60vh 1fr; height: auto; min-height: 100vh; }
+    .hint { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <b>Free Charts</b>
+    <div class="seg" id="layout">
+      <button data-l="1">1</button><button data-l="2">2</button><button data-l="4">4</button>
+    </div>
+    <select id="interval" title="Таймфрейм для новых графиков">
+      <option value="1">1м</option><option value="5">5м</option><option value="15">15м</option>
+      <option value="60">1ч</option><option value="240">4ч</option><option value="D">1Д</option><option value="W">1Н</option>
+    </select>
+    <span class="hint">Клик по графику — выбрать его, клик по активу — открыть в нём</span>
+  </header>
+
+  <main class="charts l1" id="charts">
+    <div class="cell" data-i="0"><div id="tv0"></div></div>
+    <div class="cell" data-i="1"><div id="tv1"></div></div>
+    <div class="cell" data-i="2"><div id="tv2"></div></div>
+    <div class="cell" data-i="3"><div id="tv3"></div></div>
+  </main>
+
+  <aside>
+    <div class="tools">
+      <input id="search" placeholder="Поиск: NVDA, Bitcoin…" autocomplete="off">
+      <div class="tabs" id="tabs"></div>
+    </div>
+    <div class="head"><span>Актив</span><span class="num">Цена</span><span class="num">24ч</span><span></span></div>
+    <div class="list" id="list"></div>
+    <div class="foot">
+      <div class="status"><span id="upd">Загрузка цен…</span><button id="refresh">Обновить</button></div>
+      <details>
+        <summary>+ Добавить тикер</summary>
+        <form id="addForm">
+          <input name="tv" placeholder="Символ TradingView, напр. NASDAQ:ARM" required>
+          <input name="name" placeholder="Название (необязательно)">
+          <input name="group" placeholder="Группа, напр. Tech акции" list="groups">
+          <datalist id="groups"></datalist>
+          <input name="hl" placeholder="Hyperliquid для цены, напр. xyz:ARM (необязательно)">
+          <button>Добавить</button>
+        </form>
+      </details>
+    </div>
+  </aside>
+</div>
+
+<script src="https://s3.tradingview.com/tv.js"></script>
+<script src="tickers.js"></script>
+<script>
+{
+  const REFRESH_MS = 5 * 60 * 1000;
+  const HL = "https://api.hyperliquid.xyz/info";
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+
+  const store = {
+    get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+  };
+
+  let custom = store.get("fc_custom", []);
+  let state = store.get("fc_state", {
+    layout: 1, active: 0, interval: "15",
+    symbols: ["NASDAQ:NVDA", "BINANCE:BTCUSDT.P", "NASDAQ:SNDK", "BINANCE:ETHUSDT.P"]
+  });
+  let tab = "Все", query = "", prices = {}, nextAt = 0;
+
+  const all = () => [...window.TICKERS, ...custom.map(t => ({ ...t, custom: true }))];
+  const groups = () => [...new Set(all().map(t => t.group || "Другое"))];
+  const save = () => store.set("fc_state", state);
+
+  // --- графики ---
+  function loadChart(i) {
+    $("tv" + i).innerHTML = "";
+    new TradingView.widget({
+      container_id: "tv" + i,
+      autosize: true,
+      symbol: state.symbols[i],
+      interval: state.interval,
+      timezone: "Asia/Almaty",
+      theme: "dark",
+      style: "1",
+      locale: "ru",
+      toolbar_bg: "#1e222d",
+      allow_symbol_change: true,
+      hide_side_toolbar: false,
+      withdateranges: true,
+      details: false,
+      studies: ["Volume@tv-basicstudies"]
+    });
+  }
+
+  function applyLayout() {
+    $("charts").className = "charts l" + state.layout;
+    document.querySelectorAll(".cell").forEach((c, i) => {
+      c.classList.toggle("hidden", i >= state.layout);
+      c.classList.toggle("active", i === state.active);
+    });
+    document.querySelectorAll("#layout button").forEach(b => b.classList.toggle("on", +b.dataset.l === state.layout));
+  }
+
+  function setActive(i) {
+    state.active = i; save(); applyLayout(); renderList();
+  }
+
+  // клик по графику (iframe ловит клики, поэтому слушаем фокус окна)
+  document.querySelectorAll(".cell").forEach(c => c.addEventListener("mousedown", () => setActive(+c.dataset.i)));
+  window.addEventListener("blur", () => setTimeout(() => {
+    const el = document.activeElement;
+    const cell = el && el.closest && el.closest(".cell");
+    if (cell && +cell.dataset.i !== state.active) setActive(+cell.dataset.i);
+  }, 0));
+
+  $("layout").addEventListener("click", e => {
+    const l = +e.target.dataset.l; if (!l) return;
+    const prev = state.layout;
+    state.layout = l;
+    if (state.active >= l) state.active = 0;
+    save(); applyLayout();
+    for (let i = prev; i < l; i++) loadChart(i);
+  });
+
+  $("interval").value = state.interval;
+  $("interval").addEventListener("change", e => {
+    state.interval = e.target.value; save();
+    for (let i = 0; i < state.layout; i++) loadChart(i);
+  });
+
+  // --- список активов ---
+  function fmtPrice(p) {
+    if (p == null) return "—";
+    const d = p >= 1000 ? 2 : p >= 1 ? 2 : p >= 0.01 ? 4 : 6;
+    return p.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+  }
+
+  function renderTabs() {
+    $("tabs").innerHTML = ["Все", ...groups()].map(g =>
+      `<button class="${g === tab ? "on" : ""}" data-g="${esc(g)}">${esc(g)}</button>`).join("");
+    $("groups").innerHTML = groups().map(g => `<option value="${esc(g)}">`).join("");
+  }
+
+  function renderList() {
+    const q = query.trim().toLowerCase();
+    const items = all().filter(t =>
+      (tab === "Все" || (t.group || "Другое") === tab) &&
+      (!q || t.tv.toLowerCase().includes(q) || (t.name || "").toLowerCase().includes(q)));
+    const cur = state.symbols[state.active];
+    let html = "";
+    for (const g of groups()) {
+      const rows = items.filter(t => (t.group || "Другое") === g);
+      if (!rows.length) continue;
+      if (tab === "Все") html += `<div class="grp">${esc(g)}</div>`;
+      html += rows.map(t => {
+        const p = prices[t.hl];
+        const ch = p && p.prev ? (p.px / p.prev - 1) * 100 : null;
+        const cls = ch == null ? "" : ch >= 0 ? "up" : "down";
+        const short = t.tv.split(":").pop();
+        return `<div class="row ${t.tv === cur ? "sel" : ""}" data-tv="${esc(t.tv)}">
+          <span class="sym">${esc(short)}<small>${esc(t.name || t.tv)}</small></span>
+          <span class="num ${cls}">${fmtPrice(p && p.px)}</span>
+          <span class="num ${cls}">${ch == null ? "—" : (ch >= 0 ? "+" : "") + ch.toFixed(2) + "%"}</span>
+          ${t.custom ? `<button class="del" data-del="${esc(t.tv)}" title="Удалить">×</button>` : "<span></span>"}
+        </div>`;
+      }).join("");
+    }
+    $("list").innerHTML = html || `<div class="grp">Ничего не найдено</div>`;
+  }
+
+  $("tabs").addEventListener("click", e => { if (e.target.dataset.g) { tab = e.target.dataset.g; renderTabs(); renderList(); } });
+  $("search").addEventListener("input", e => { query = e.target.value; renderList(); });
+
+  $("list").addEventListener("click", e => {
+    const del = e.target.dataset.del;
+    if (del) {
+      custom = custom.filter(t => t.tv !== del); store.set("fc_custom", custom);
+      renderTabs(); renderList(); return;
+    }
+    const row = e.target.closest(".row"); if (!row) return;
+    state.symbols[state.active] = row.dataset.tv; save();
+    loadChart(state.active); renderList();
+  });
+
+  $("addForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const t = {
+      tv: f.get("tv").trim().toUpperCase(),
+      name: f.get("name").trim(),
+      group: f.get("group").trim() || "Мои",
+      hl: f.get("hl").trim() || undefined
+    };
+    if (!t.tv || all().some(x => x.tv === t.tv)) return;
+    custom.push(t); store.set("fc_custom", custom);
+    e.target.reset(); renderTabs(); renderList(); refreshPrices();
+  });
+
+  // --- цены с Hyperliquid, каждые 5 минут ---
+  async function hl(body) {
+    const r = await fetch(HL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(r.status);
+    return r.json();
+  }
+
+  async function refreshPrices() {
+    nextAt = Date.now() + REFRESH_MS;
+    const dexes = [...new Set(all().filter(t => t.hl).map(t => t.hl.includes(":") ? t.hl.split(":")[0] : ""))];
+    const next = {};
+    let ok = 0;
+    await Promise.all(dexes.map(async dex => {
+      try {
+        const [meta, ctxs] = await hl(dex ? { type: "metaAndAssetCtxs", dex } : { type: "metaAndAssetCtxs" });
+        meta.universe.forEach((u, i) => {
+          const c = ctxs[i]; if (!c) return;
+          const v = { px: +(c.markPx ?? c.midPx), prev: +c.prevDayPx };
+          next[u.name] = v;
+          if (dex && !u.name.includes(":")) next[dex + ":" + u.name] = v;
+        });
+        ok++;
+      } catch (err) { console.warn("HL", dex || "main", err); }
+    }));
+    if (ok) {
+      prices = next;
+      $("upd").dataset.time = new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+    }
+    nextAt = Date.now() + REFRESH_MS;
+    renderList(); tick();
+  }
+
+  function tick() {
+    const left = Math.max(0, nextAt - Date.now());
+    const m = Math.floor(left / 60000), s = Math.floor(left % 60000 / 1000);
+    const t = $("upd").dataset.time;
+    $("upd").textContent = (t ? `Обновлено ${t}` : "Цены недоступны") + ` · ${m}:${String(s).padStart(2, "0")}`;
+    if (left === 0) refreshPrices();
+  }
+
+  $("refresh").addEventListener("click", refreshPrices);
+  setInterval(tick, 1000);
+
+  // --- старт ---
+  applyLayout();
+  for (let i = 0; i < state.layout; i++) loadChart(i);
+  renderTabs(); renderList(); refreshPrices();
+}
+</script>
+</body>
+</html>
