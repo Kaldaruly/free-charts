@@ -182,7 +182,12 @@
     }
     const hl15 = coin ? fromHL(await candles(coin, "15m", Date.now() - 52 * 864e5).catch(() => [])) : [];
     if (ivMin >= 1440) {
-      const yd = hist ? fromRows(hist.d) : [], hd = bucketize(hl15, t => sessKey(t, 1440));
+      let yd = hist ? fromRows(hist.d) : [];
+      if (hist && hist.h && hist.h.length) { // если дневки Yahoo отстали, достраиваем дни из часовых
+        const lastD = yd.length ? yd[yd.length - 1].t : -Infinity;
+        yd = yd.concat(bucketize(fromRows(hist.h), t => sessKey(t, 1440)).filter(b => b.t > lastD));
+      }
+      const hd = bucketize(hl15, t => sessKey(t, 1440));
       c.volK = volScale(yd, hd); hd.forEach(b => b.v *= c.volK);
       c.lastHist = yd.length ? yd[yd.length - 1].t : -Infinity;
       c.daily = upsert(yd, hd, c.lastHist); c.mode = "daily";
