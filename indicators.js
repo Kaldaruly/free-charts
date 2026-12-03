@@ -120,6 +120,11 @@
     return [20, 50, 100, 200].map((n, k) => ({ name: `SMA ${n}`, data: sma(c, n), color: ["#ffeb3b", "#ff9800", "#f44336", "#b71c1c"][k] }));
   });
 
+  def("EMARIBBON", "EMA 20/50/100/200", "Средние", false, {}, b => {
+    const c = col(b, "close");
+    return [20, 50, 100, 200].map((n, k) => ({ name: `EMA ${n}`, data: ema(c, n), color: ["#f23645", "#ff9800", "#00bcd4", "#2962ff"][k] }));
+  });
+
   // ---------- каналы и полосы ----------
   def("BB", "Bollinger Bands", "Каналы", false, { period: 20, mult: 2 }, (b, p) => {
     const c = col(b, "close"), m = sma(c, p.period), s = stdev(c, p.period);

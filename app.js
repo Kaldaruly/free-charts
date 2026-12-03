@@ -93,6 +93,38 @@
     return out;
   }
 
+  // ---------- длинная история (data/*.json, обновляет GitHub Actions) ----------
+  const histCache = {};
+  function loadHist(sym) {
+    const id = sym.replace(":", "_");
+    if (!(id in histCache)) histCache[id] = fetch(`data/${id}.json?d=${new Date().toISOString().slice(0, 10)}`).then(r => r.ok ? r.json() : null).catch(() => null);
+    return histCache[id];
+  }
+  function histBars(json, iv, anchor) {
+    const ms = IV[iv], src = ms >= 864e5 ? json.d : ms >= 36e5 ? json.h : null;
+    if (!src || !src.length) return [];
+    const P = ms / 1000, out = [];
+    for (const [t, o, h, l, c, v] of src) {
+      let key;
+      if (iv === "1M") { const d = new Date(t * 1000); key = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 1000; }
+      else key = anchor + Math.floor((t - anchor) / P) * P;
+      const last = out[out.length - 1];
+      if (last && last.key === key) { last.high = Math.max(last.high, h); last.low = Math.min(last.low, l); last.close = c; last.volume += v; }
+      else out.push({ key, open: o, high: h, low: l, close: c, volume: v });
+    }
+    return out.map(b => ({ time: b.key + TZ, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume }));
+  }
+  const median = a => { const s = a.filter(v => v > 0).sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };
+  function mergeHistory(hb, hlBars) {
+    if (!hb.length) return hlBars;
+    if (!hlBars.length) return hb;
+    const old = hb.filter(b => b.time < hlBars[0].time);
+    if (!old.length) return hlBars;
+    const mo = median(old.slice(-30).map(b => b.volume)), mn = median(hlBars.slice(0, 30).map(b => b.volume));
+    if (mo && mn) old.forEach(b => b.volume *= mn / mo);
+    return old.concat(hlBars);
+  }
+
   // ---------- меню ----------
   const menuEl = $("menu");
   function openMenu(items, x, y) {
@@ -180,7 +212,7 @@
     destroy(c);
     const cfg = state.cells[c.i], coin = coinFor(cfg.symbol);
     if (c.i === state.active) updateHeader();
-    if (cfg.mode === "tv" || !coin) return buildTV(c, cfg);
+    if (cfg.mode === "tv") return buildTV(c, cfg);
 
     const chart = LW.createChart(c.box, { autoSize: true, ...chartOptions() });
     c.chart = chart; c.coin = coin;
@@ -214,14 +246,18 @@
     const token = c.token;
     try {
       const want = c.range && isFinite(c.range) ? Math.max(c.range * 1000 * 1.3, IV[state.interval] * 600) : IV[state.interval] * 4500;
-      const bars = await candles(coin, state.interval, Date.now() - want);
+      const [hlBars, hist] = await Promise.all([coin ? candles(coin, state.interval, Date.now() - want).catch(() => []) : [], loadHist(cfg.symbol)]);
       if (token !== c.token) return;
+      const anchor = hlBars.length ? hlBars[0].time - TZ : state.interval === "1w" ? 345600 : 0;
+      const hb = hist ? histBars(hist, state.interval, anchor) : [];
+      const bars = mergeHistory(hb, hlBars);
       if (!bars.length) throw new Error("empty");
-      c.bars = bars; render(c, true);
+      c.src = hlBars.length && bars.length > hlBars.length ? "Hyperliquid + Yahoo" : hlBars.length ? "Hyperliquid" : "Yahoo (без онлайна)";
+      c.bars = bars; c.legendKey = null; render(c, true);
     } catch (e) {
       if (token !== c.token) return;
       destroy(c);
-      c.box.innerHTML = `<div class="msg">Нет данных Hyperliquid для ${esc(coin)}<button class="btn" data-tv="${c.i}">Открыть в TradingView</button></div>`;
+      c.box.innerHTML = `<div class="msg">Нет данных для ${esc(short(cfg.symbol))} на этом таймфрейме<button class="btn" data-tv="${c.i}">Открыть в TradingView</button></div>`;
     }
     updateUndo();
   }
@@ -290,7 +326,7 @@
       c.legendKey = key;
       const acts = (k, hidden) => `<span class="acts"><button data-act="eye" data-k="${k}" title="${hidden ? "Показать" : "Скрыть"}">${hidden ? ICO.eyeOff : ICO.eye}</button>${k === "vol" ? "" : `<button data-act="gear" data-k="${k}" title="Настройки">${ICO.gear}</button>`}<button data-act="del" data-k="${k}" title="Удалить">${ICO.x}</button></span>`;
       const params = inst => { const v = Object.values({ ...window.INDICATORS[inst.type].params, ...inst.params }); return v.length ? " " + v.join(" ") : ""; };
-      c.legend.innerHTML = `<div class="t"><b>${esc(t.name || short(cfg.symbol))}</b><span class="lbl">· ${IV_RU[state.interval]} · Hyperliquid</span><span data-ohlc></span></div>` +
+      c.legend.innerHTML = `<div class="t"><b>${esc(t.name || short(cfg.symbol))}</b><span class="lbl">· ${IV_RU[state.interval]} · ${esc(c.src || "Hyperliquid")}</span><span data-ohlc></span></div>` +
         `<div class="row ${cfg.vol ? "" : "off"}"><span class="nm">Объём</span><span class="vals" data-vol></span>${acts("vol", !cfg.vol)}</div>` +
         c.ind.map((d, n) => `<div class="row ${d.inst.hidden ? "off" : ""}"><span class="nm">${esc(d.def.name.replace(/\s*\(.*\)$/, ""))}${esc(params(d.inst))}</span>
           <span class="vals">${(d.outs || []).map((o, k) => `<span data-v="${n}-${k}" style="color:${esc(k === 0 ? d.color : (d.series[k] && d.series[k].options().color) || "#999")}"></span>`).join(" ")}</span>${acts(n, d.inst.hidden)}</div>`).join("");
@@ -386,7 +422,7 @@
   // живое обновление свечей
   async function live() {
     for (const c of cells) {
-      if (!c.chart || !c.bars.length || c.i >= state.layout) continue;
+      if (!c.chart || !c.bars.length || !c.coin || c.i >= state.layout) continue;
       try {
         const token = c.token;
         const fresh = await candles(c.coin, state.interval, Date.now() - IV[state.interval] * 3);

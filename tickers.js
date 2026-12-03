@@ -2,17 +2,18 @@
 // tv    — символ в TradingView (как в их поиске)
 // hl    — монета на Hyperliquid для цены в списке (крипта: "BTC", акции: "xyz:NVDA"); можно не указывать
 // group — в какой вкладке показывать
+// yf    — символ Yahoo Finance для длинной истории (у акций берётся сам, у крипты нужно указать)
 // splits — сплиты акции: at — когда цена на Hyperliquid перешла на новую, ratio — во сколько раз (8 = сплит 8 к 1)
 
 window.TICKERS = [
   // Крипта
-  { tv: "BINANCE:BTCUSDT.P",  name: "Bitcoin",   group: "Крипта", hl: "BTC" },
-  { tv: "BINANCE:ETHUSDT.P",  name: "Ethereum",  group: "Крипта", hl: "ETH" },
-  { tv: "BINANCE:SOLUSDT.P",  name: "Solana",    group: "Крипта", hl: "SOL" },
-  { tv: "BINANCE:XRPUSDT.P",  name: "XRP",       group: "Крипта", hl: "XRP" },
-  { tv: "BINANCE:BNBUSDT.P",  name: "BNB",       group: "Крипта", hl: "BNB" },
-  { tv: "BINANCE:DOGEUSDT.P", name: "Dogecoin",  group: "Крипта", hl: "DOGE" },
-  { tv: "BYBIT:HYPEUSDT.P",   name: "Hyperliquid", group: "Крипта", hl: "HYPE" },
+  { tv: "BINANCE:BTCUSDT.P",  name: "Bitcoin",   group: "Крипта", hl: "BTC", yf: "BTC-USD" },
+  { tv: "BINANCE:ETHUSDT.P",  name: "Ethereum",  group: "Крипта", hl: "ETH", yf: "ETH-USD" },
+  { tv: "BINANCE:SOLUSDT.P",  name: "Solana",    group: "Крипта", hl: "SOL", yf: "SOL-USD" },
+  { tv: "BINANCE:XRPUSDT.P",  name: "XRP",       group: "Крипта", hl: "XRP", yf: "XRP-USD" },
+  { tv: "BINANCE:BNBUSDT.P",  name: "BNB",       group: "Крипта", hl: "BNB", yf: "BNB-USD" },
+  { tv: "BINANCE:DOGEUSDT.P", name: "Dogecoin",  group: "Крипта", hl: "DOGE", yf: "DOGE-USD" },
+  { tv: "BYBIT:HYPEUSDT.P",   name: "Hyperliquid", group: "Крипта", hl: "HYPE", yf: "HYPE32196-USD" },
 
   // Tech акции
   { tv: "NASDAQ:NVDA",  name: "NVIDIA",     group: "Tech акции", hl: "xyz:NVDA" },
