@@ -76,9 +76,19 @@
   const acfg = () => state.cells[state.active];
   const toast = t => { const el = $("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => el.style.display = "none", 2200); };
 
+  // запросы с повтором: биржи иногда отвечают 429 (слишком часто) или 5xx
+  async function fetchRetry(url, opt, tries = 4) {
+    for (let k = 0; ; k++) {
+      try {
+        const r = await fetch(url, opt);
+        if (r.ok) return r;
+        if (k >= tries - 1 || !(r.status === 429 || r.status === 418 || r.status >= 500)) throw new Error(url.split("?")[0] + " " + r.status);
+      } catch (e) { if (k >= tries - 1) throw e; }
+      await new Promise(res => setTimeout(res, 500 * 2 ** k + Math.random() * 300));
+    }
+  }
   async function hl(body) {
-    const r = await fetch(HL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    if (!r.ok) throw new Error(r.status);
+    const r = await fetchRetry(HL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     return r.json();
   }
   async function candles(coin, iv, startTime) {
@@ -157,7 +167,7 @@
       if (x.kind === "binance") {
         const lim = Math.min(need, x.perp ? 1500 : 1000);
         const url = (x.perp ? "https://fapi.binance.com/fapi/v1/klines" : "https://api.binance.com/api/v3/klines") + `?symbol=${x.sym}&interval=${iv}&limit=${lim}&endTime=${end}`;
-        const r = await fetch(url); if (!r.ok) throw new Error("binance " + r.status);
+        const r = await fetchRetry(url);
         rows = (await r.json()).map(k => [k[0], k[1], k[2], k[3], k[4], k[5]]);
         if (!rows.length) break;
         out = rows.concat(out); end = rows[0][0] - 1;
@@ -165,7 +175,7 @@
       } else {
         const lim = Math.min(need, 1000);
         const url = `https://api.bybit.com/v5/market/kline?category=${x.perp ? "linear" : "spot"}&symbol=${x.sym}&interval=${BY_IV[iv]}&limit=${lim}&end=${end}`;
-        const r = await fetch(url); if (!r.ok) throw new Error("bybit " + r.status);
+        const r = await fetchRetry(url);
         const j = await r.json(); rows = (j.result?.list || []).map(k => [+k[0], k[1], k[2], k[3], k[4], k[5]]).reverse();
         if (!rows.length) break;
         out = rows.concat(out); end = rows[0][0] - 1;
@@ -175,6 +185,29 @@
     const seen = new Set();
     return out.filter(k => !seen.has(k[0]) && seen.add(k[0])).sort((a, b) => a[0] - b[0]).map(k => toBar(...k));
   }
+  // шаг цены инструмента — как на бирже (TradingView берёт его оттуда же)
+  const tickCache = store.get("fc_ticks", {});
+  let binanceInfo = {};
+  const decOfTick = ts => { const v = +ts, s = String(v); return s.includes("e-") ? +s.split("e-")[1] : s.includes(".") ? s.split(".")[1].length : 0; };
+  async function tickDec(sym) {
+    if (isStock(sym)) return 2;
+    const x = exOf(sym); if (!x) return null;
+    const hit = tickCache[sym]; if (hit && Date.now() - hit.at < 864e5) return hit.d;
+    let ts;
+    if (x.kind === "binance") {
+      const url = x.perp ? "https://fapi.binance.com/fapi/v1/exchangeInfo" : `https://api.binance.com/api/v3/exchangeInfo?symbol=${x.sym}`;
+      binanceInfo[url] = binanceInfo[url] || fetch(url).then(r => r.json());
+      const info = await binanceInfo[url];
+      ts = info.symbols?.find(q => q.symbol === x.sym)?.filters.find(f => f.filterType === "PRICE_FILTER")?.tickSize;
+    } else {
+      const j = await fetch(`https://api.bybit.com/v5/market/instruments-info?category=${x.perp ? "linear" : "spot"}&symbol=${x.sym}`).then(r => r.json());
+      ts = j.result?.list?.[0]?.priceFilter?.tickSize;
+    }
+    if (ts == null) return null;
+    const d = decOfTick(ts); tickCache[sym] = { d, at: Date.now() }; store.set("fc_ticks", tickCache);
+    return d;
+  }
+
   function toBarsAgg(bars, P) {
     const out = [];
     for (const b of bars) {
@@ -413,14 +446,18 @@
         c.src = hlBars.length && bars.length > hlBars.length ? "Hyperliquid + Yahoo" : hlBars.length ? "Hyperliquid" : "Yahoo (без онлайна)";
       }
       if (!bars.length) throw new Error("empty");
-      c.dec = decimalsOf(bars);
+      c.dec = (await tickDec(cfg.symbol).catch(() => null)) ?? decimalsOf(bars);
+      if (token !== c.token) return;
       const pf = { type: "price", precision: c.dec, minMove: +(10 ** -c.dec).toFixed(c.dec) };
       c.main.applyOptions({ priceFormat: pf });
       c.bars = bars; c.legendKey = null; render(c, true);
     } catch (e) {
       if (token !== c.token) return;
       destroy(c);
-      c.box.innerHTML = `<div class="msg">Нет данных для ${esc(short(cfg.symbol))} на этом таймфрейме<button class="btn" data-tv="${c.i}">Открыть в TradingView</button></div>`;
+      const why = !coin && isStock(cfg.symbol) && IV[state.interval] < 36e5
+        ? `У ${esc(short(cfg.symbol))} нет онлайн-источника — доступны таймфреймы от 1 часа (история биржи)`
+        : `Не удалось загрузить ${esc(short(cfg.symbol))} на этом таймфрейме`;
+      c.box.innerHTML = `<div class="msg">${why}<div style="display:flex;gap:8px;justify-content:center"><button class="btn pri" data-retry="${c.i}">Повторить</button><button class="btn" data-tv="${c.i}">Открыть в TradingView</button></div></div>`;
     }
     updateUndo();
   }
@@ -773,7 +810,10 @@
   $("undoBtn").addEventListener("click", () => activeCell().draw?.undo());
   $("redoBtn").addEventListener("click", () => activeCell().draw?.redo());
   $("tvBtn").addEventListener("click", () => { const cfg = acfg(); cfg.mode = cfg.mode === "tv" ? "own" : "tv"; save(); build(activeCell()); });
-  $("charts").addEventListener("click", e => { const i = e.target.dataset.tv; if (i == null) return; state.cells[i].mode = "tv"; save(); build(cells[i]); });
+  $("charts").addEventListener("click", e => {
+    if (e.target.dataset.retry != null) return build(cells[+e.target.dataset.retry]);
+    const i = e.target.dataset.tv; if (i == null) return; state.cells[i].mode = "tv"; save(); build(cells[i]);
+  });
   $("shotBtn").addEventListener("click", () => {
     const c = activeCell(); if (!c.chart) return;
     const a = document.createElement("a"); a.href = c.chart.takeScreenshot().toDataURL("image/png");
@@ -847,9 +887,9 @@
   function openSymbol(s) { acfg().symbol = s; save(); build(activeCell()); renderList(); }
 
   // ---------- список активов ----------
-  function fmtPrice(p) {
+  function fmtPrice(p, sym) {
     if (p == null || !isFinite(p)) return "—";
-    const d = p >= 1 ? 2 : p >= 0.1 ? 4 : p >= 0.001 ? 5 : 8;
+    const d = isStock(sym) ? 2 : tickCache[sym] ? tickCache[sym].d : p >= 1 ? 2 : p >= 0.1 ? 4 : p >= 0.001 ? 5 : 8;
     return p.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
   }
   function renderTabs() {
@@ -869,7 +909,7 @@
         const p = prices[t.tv], ch = p && p.prev ? (p.px / p.prev - 1) * 100 : null, cls = ch == null ? "" : ch >= 0 ? "up" : "down";
         return `<div class="wrow ${t.tv === cur ? "sel" : ""}" data-tv="${esc(t.tv)}">
           <span class="sym">${esc(short(t.tv))}<small>${esc(t.name || t.tv)}</small></span>
-          <span class="num">${fmtPrice(p && p.px)}</span>
+          <span class="num">${fmtPrice(p && p.px, t.tv)}</span>
           <span class="num ${cls}">${ch == null ? "—" : (ch >= 0 ? "+" : "") + ch.toFixed(2) + "%"}</span>
           ${t.custom ? `<button class="del" data-del="${esc(t.tv)}" title="Удалить">×</button>` : "<span></span>"}</div>`;
       }).join("");
@@ -909,6 +949,7 @@
     jobs.push(fetch(`data/quotes.json?h=${new Date().toISOString().slice(0, 13)}`).then(r => r.ok ? r.json() : null).then(q => { if (q) stockQuotes = q; }).catch(() => {}));
     for (const t of all()) {
       const x = exOf(t.tv); if (!x) continue;
+      if (!tickCache[t.tv]) jobs.push(tickDec(t.tv).catch(() => {}));
       jobs.push(exKlines(x, "1d", 2).then(k => { if (k.length) next[t.tv] = { px: k[k.length - 1].close, prev: k.length > 1 ? k[k.length - 2].close : null }; }).catch(() => {}));
     }
     await Promise.all(jobs);
