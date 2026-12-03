@@ -30,6 +30,7 @@ def rows(df, daily):
 
 
 ok = 0
+quotes = {}
 for line in src.splitlines():
     tv = re.search(r'tv:\s*"([^"]+)"', line)
     if not tv:
@@ -50,6 +51,18 @@ for line in src.splitlines():
         h = [] if crypto else rows(t.history(period="730d", interval="1h", auto_adjust=False, actions=False), False)
         if not d:
             print("empty", tv, ysym); continue
+        if not crypto:
+            # последние два закрытия сессии (дневки + недостающие дни из часовых)
+            closes = [(datetime.fromtimestamp(r[0], timezone.utc).strftime("%Y-%m-%d"), r[4]) for r in d]
+            last_day = closes[-1][0]
+            extra = {}
+            for r in h:
+                day = pd.Timestamp(r[0], unit="s", tz="UTC").tz_convert("America/New_York").strftime("%Y-%m-%d")
+                if day > last_day:
+                    extra[day] = r[4]
+            closes += sorted(extra.items())
+            if len(closes) >= 2:
+                quotes[tv] = {"last": list(closes[-1]), "prev": list(closes[-2])}
         path = f"data/{tv.replace(':', '_')}.json"
         with open(path, "w") as f:
             json.dump({"symbol": ysym, "d": d, "h": h}, f, separators=(",", ":"))
@@ -59,5 +72,7 @@ for line in src.splitlines():
         print("fail", tv, ysym, e)
     time.sleep(1)
 
-print("done", ok)
+with open("data/quotes.json", "w") as f:
+    json.dump(quotes, f, separators=(",", ":"))
+print("done", ok, "quotes", len(quotes))
 sys.exit(0 if ok else 1)
