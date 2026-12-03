@@ -413,6 +413,9 @@
         c.src = hlBars.length && bars.length > hlBars.length ? "Hyperliquid + Yahoo" : hlBars.length ? "Hyperliquid" : "Yahoo (без онлайна)";
       }
       if (!bars.length) throw new Error("empty");
+      c.dec = decimalsOf(bars);
+      const pf = { type: "price", precision: c.dec, minMove: +(10 ** -c.dec).toFixed(c.dec) };
+      c.main.applyOptions({ priceFormat: pf });
       c.bars = bars; c.legendKey = null; render(c, true);
     } catch (e) {
       if (token !== c.token) return;
@@ -449,6 +452,7 @@
           const color = k === 0 ? (x.inst.color || o.color || x.color) : (o.color || COLORS[(x.k + k) % COLORS.length]);
           if (k === 0) x.color = color;
           const opts = { color, lineWidth: 1.5, priceLineVisible: false, lastValueVisible: true, lineStyle: o.dashed ? 2 : 0, visible: !x.inst.hidden };
+          if (!x.pane) opts.priceFormat = { type: "price", precision: c.dec ?? 2, minMove: +(10 ** -(c.dec ?? 2)).toFixed(c.dec ?? 2) };
           if (o.dots) Object.assign(opts, { lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: 1.5, lastValueVisible: false });
           if (o.step) opts.lineType = 1;
           const type = o.hist ? LW.HistogramSeries : LW.LineSeries;
@@ -515,7 +519,18 @@
   }
 
   // ---------- легенда ----------
-  const fv = v => v == null || !isFinite(v) ? "—" : Math.abs(v) >= 1e9 ? (v / 1e9).toFixed(2) + "B" : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(2) + "M" : Math.abs(v) >= 1e4 ? (v / 1e3).toFixed(2) + "K" : Math.abs(v) >= 1 ? v.toFixed(2) : v.toPrecision(4);
+  // объём — с сокращениями K/M/B; цена — с точностью инструмента; индикаторы — как в TradingView
+  const fvol = v => v == null || !isFinite(v) ? "—" : Math.abs(v) >= 1e9 ? (v / 1e9).toFixed(2) + "B" : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(2) + "M" : Math.abs(v) >= 1e3 ? (v / 1e3).toFixed(2) + "K" : v.toFixed(2);
+  const fv = v => v == null || !isFinite(v) ? "—" : Math.abs(v) >= 1e9 ? (v / 1e9).toFixed(2) + "B" : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(2) + "M" : Math.abs(v) >= 1 ? v.toFixed(2) : v.toPrecision(4);
+  const fpx = (c, v) => v == null || !isFinite(v) ? "—" : v.toFixed(c.dec ?? 2);
+  function decimalsOf(bars) { // точность цены по самим данным (как шаг цены на бирже)
+    let d = 0;
+    for (const b of bars.slice(-300)) for (const v of [b.open, b.high, b.low, b.close]) {
+      const s = String(+v.toFixed(8)), k = s.includes(".") ? s.length - s.indexOf(".") - 1 : 0;
+      if (k > d) d = k;
+    }
+    return Math.max(2, Math.min(8, d));
+  }
   function legend(c, time) {
     const b = c.bars; if (!b.length) return;
     let i = b.length - 1;
@@ -536,9 +551,11 @@
     const x = sb[i], prev = i ? sb[i - 1].close : x.open, ch = x.close - prev, pc = ch / prev * 100, cls = x.close >= x.open ? "up" : "down";
     const E = c.legendEls;
     E.ohlc.className = cls;
-    E.ohlc.innerHTML = `<span class="lbl">О</span>${fv(x.open)} <span class="lbl">М</span>${fv(x.high)} <span class="lbl">Н</span>${fv(x.low)} <span class="lbl">З</span>${fv(x.close)} ${ch >= 0 ? "+" : ""}${fv(ch)} (${pc >= 0 ? "+" : ""}${pc.toFixed(2)}%)`;
-    E.vol.className = "vals " + cls; E.vol.textContent = fv(x.volume);
-    E.v.forEach(el => { const [n, k] = el.dataset.v.split("-").map(Number), o = c.ind[n]?.outs?.[k]; el.textContent = o ? fv(o.data[i]) : ""; });
+    const P = v => fpx(c, v);
+    E.ohlc.innerHTML = `<span class="lbl">О</span>${P(x.open)} <span class="lbl">М</span>${P(x.high)} <span class="lbl">Н</span>${P(x.low)} <span class="lbl">З</span>${P(x.close)} ${ch >= 0 ? "+" : ""}${P(ch)} (${pc >= 0 ? "+" : ""}${pc.toFixed(2)}%)`;
+    E.vol.className = "vals " + cls; E.vol.textContent = fvol(x.volume);
+    E.v.forEach(el => { const [n, k] = el.dataset.v.split("-").map(Number), d = c.ind[n], o = d?.outs?.[k];
+      el.textContent = !o ? "" : d.pane ? (d.def.group === "Объём" ? fvol(o.data[i]) : fv(o.data[i])) : P(o.data[i]); });
   }
   function legendAction(c, e) {
     const btn = e.target.closest("[data-act]"); if (!btn) return;
@@ -606,8 +623,8 @@
   function chartContext(c, d, x, y, pt) {
     if (d) return openMenu(drawingMenu(c, d), x, y);
     const items = [{ label: "Сбросить масштаб графика", key: "Alt+R", action: resetScale }];
-    if (pt) items.push({ label: `Горизонтальная линия на ${fv(pt.price)}`, action: () => addQuickLine(c, pt) },
-                       { label: `Скопировать цену ${fv(pt.price)}`, action: () => { navigator.clipboard?.writeText(String(+pt.price.toFixed(6))).catch(() => {}); toast("Цена скопирована"); } });
+    if (pt) items.push({ label: `Горизонтальная линия на ${fpx(c, pt.price)}`, action: () => addQuickLine(c, pt) },
+                       { label: `Скопировать цену ${fpx(c, pt.price)}`, action: () => { navigator.clipboard?.writeText(fpx(c, pt.price)).catch(() => {}); toast("Цена скопирована"); } });
     items.push({ sep: true }, { label: "Добавить индикатор…", action: openInd },
       { label: "Показать скрытые рисунки", action: () => { (drawStore[state.cells[c.i].symbol] || []).forEach(q => delete q.hidden); store.set("fc_draw", drawStore); build(c); } },
       { sep: true }, { label: "Удалить все рисунки", danger: true, action: () => c.draw && c.draw.clear() },
@@ -832,7 +849,7 @@
   // ---------- список активов ----------
   function fmtPrice(p) {
     if (p == null || !isFinite(p)) return "—";
-    const d = p >= 1 ? 2 : p >= 0.01 ? 4 : 6;
+    const d = p >= 1 ? 2 : p >= 0.1 ? 4 : p >= 0.001 ? 5 : 8;
     return p.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
   }
   function renderTabs() {
