@@ -125,6 +125,90 @@
     return old.concat(hlBars);
   }
 
+  // ---------- акции: только основная сессия NASDAQ/NYSE (9:30–16:00 Нью-Йорк), как на TradingView ----------
+  const STOCK_EX = new Set(["NASDAQ", "NYSE", "AMEX", "ARCA", "NYSEARCA", "BATS"]);
+  const isStock = sym => STOCK_EX.has(sym.split(":")[0]);
+  const nthSun = (y, m, n) => 1 + (7 - new Date(Date.UTC(y, m, 1)).getUTCDay()) % 7 + (n - 1) * 7;
+  function nyOff(ms) { // смещение Нью-Йорка от UTC в часах (учёт летнего времени)
+    const y = new Date(ms).getUTCFullYear();
+    return ms >= Date.UTC(y, 2, nthSun(y, 2, 2), 7) && ms < Date.UTC(y, 10, nthSun(y, 10, 1), 6) ? -4 : -5;
+  }
+  // бакет сессии: для бара с началом t (UTC сек) -> начало бакета (UTC сек) или null вне сессии
+  function sessKey(t, ivMin) {
+    const off = nyOff(t * 1000), L = new Date(t * 1000 + off * 36e5), wd = L.getUTCDay();
+    if (wd === 0 || wd === 6) return null;
+    const min = L.getUTCHours() * 60 + L.getUTCMinutes();
+    if (min < 570 || min >= 960) return null;
+    const day = Date.UTC(L.getUTCFullYear(), L.getUTCMonth(), L.getUTCDate());
+    if (ivMin >= 1440) return day / 1000; // дневные бары подписаны датой 00:00 UTC, как в истории
+    return (day + (570 + Math.floor((min - 570) / ivMin) * ivMin) * 6e4 - off * 36e5) / 1000;
+  }
+  function bucketize(list, keyFn) { // list: [{t,o,h,l,c,v}] по возрастанию
+    const out = [];
+    for (const b of list) {
+      const key = keyFn(b.t); if (key == null) continue;
+      const last = out[out.length - 1];
+      if (last && last.t === key) { last.h = Math.max(last.h, b.h); last.l = Math.min(last.l, b.l); last.c = b.c; last.v += b.v; }
+      else out.push({ t: key, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v });
+    }
+    return out;
+  }
+  const fromHL = bars => bars.map(b => ({ t: b.time - TZ, o: b.open, h: b.high, l: b.low, c: b.close, v: b.volume }));
+  const fromRows = rows => rows.map(r => ({ t: r[0], o: r[1], h: r[2], l: r[3], c: r[4], v: r[5] }));
+  const toBars = list => list.map(b => ({ time: b.t + TZ, open: b.o, high: b.h, low: b.l, close: b.c, volume: b.v }));
+  function aggDaily(daily, iv) {
+    if (iv === "1d") return daily;
+    const key = iv === "1w" ? t => t - ((new Date(t * 1000).getUTCDay() + 6) % 7) * 86400
+      : iv === "1M" ? t => { const d = new Date(t * 1000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 1000; }
+      : t => Math.floor(t / 259200) * 259200;
+    return bucketize(daily, key);
+  }
+  function upsert(base, add, protectUntil = -Infinity) { // добавляет/заменяет бары по времени, не трогая base до protectUntil
+    const m = new Map(base.map(b => [b.t, b]));
+    for (const b of add) if (b.t > protectUntil || !m.has(b.t)) m.set(b.t, b);
+    return [...m.values()].sort((x, y) => x.t - y.t);
+  }
+  function volScale(hist, hl) { // приводим объём перпа к объёму биржи по пересекающимся дням
+    const hm = new Map(hist.map(b => [b.t, b.v])), r = [];
+    for (const b of hl) if (hm.has(b.t) && b.v > 0) r.push(hm.get(b.t) / b.v);
+    return r.length ? median(r) : 1;
+  }
+  async function stockData(c, coin, iv, hist) {
+    const ivMin = IV[iv] / 6e4;
+    if (ivMin <= 30) {
+      const raw = coin ? await candles(coin, iv, Date.now() - IV[iv] * 4500).catch(() => []) : [];
+      c.mode = "native";
+      return toBars(bucketize(fromHL(raw), t => sessKey(t, ivMin)));
+    }
+    const hl15 = coin ? fromHL(await candles(coin, "15m", Date.now() - 52 * 864e5).catch(() => [])) : [];
+    if (ivMin >= 1440) {
+      const yd = hist ? fromRows(hist.d) : [], hd = bucketize(hl15, t => sessKey(t, 1440));
+      c.volK = volScale(yd, hd); hd.forEach(b => b.v *= c.volK);
+      c.lastHist = yd.length ? yd[yd.length - 1].t : -Infinity;
+      c.daily = upsert(yd, hd, c.lastHist); c.mode = "daily";
+      return toBars(aggDaily(c.daily, iv));
+    }
+    const yh = hist && hist.h ? bucketize(fromRows(hist.h), t => sessKey(t, ivMin)) : [], hh = bucketize(hl15, t => sessKey(t, ivMin));
+    c.volK = volScale(yh, hh); hh.forEach(b => b.v *= c.volK);
+    c.lastHist = yh.length ? yh[yh.length - 1].t : -Infinity; c.mode = "intra";
+    return toBars(upsert(yh, hh, c.lastHist));
+  }
+  async function stockLive(c) {
+    const iv = state.interval, ivMin = IV[iv] / 6e4;
+    if (c.mode === "native") {
+      const add = bucketize(fromHL(await candles(c.coin, iv, Date.now() - IV[iv] * 3)), t => sessKey(t, ivMin));
+      return toBars(upsert(fromHL(c.bars), add));
+    }
+    const hl15 = fromHL(await candles(c.coin, "15m", Date.now() - (c.mode === "daily" ? 3 : 1) * 864e5));
+    if (c.mode === "daily") {
+      const hd = bucketize(hl15, t => sessKey(t, 1440)); hd.forEach(b => b.v *= c.volK || 1);
+      c.daily = upsert(c.daily, hd, c.lastHist);
+      return toBars(aggDaily(c.daily, iv));
+    }
+    const hh = bucketize(hl15, t => sessKey(t, ivMin)); hh.forEach(b => b.v *= c.volK || 1);
+    return toBars(upsert(fromHL(c.bars), hh, c.lastHist));
+  }
+
   // ---------- меню ----------
   const menuEl = $("menu");
   function openMenu(items, x, y) {
@@ -246,13 +330,22 @@
     const token = c.token;
     try {
       const want = c.range && isFinite(c.range) ? Math.max(c.range * 1000 * 1.3, IV[state.interval] * 600) : IV[state.interval] * 4500;
-      const [hlBars, hist] = await Promise.all([coin ? candles(coin, state.interval, Date.now() - want).catch(() => []) : [], loadHist(cfg.symbol)]);
-      if (token !== c.token) return;
-      const anchor = hlBars.length ? hlBars[0].time - TZ : state.interval === "1w" ? 345600 : 0;
-      const hb = hist ? histBars(hist, state.interval, anchor) : [];
-      const bars = mergeHistory(hb, hlBars);
+      let bars;
+      if (isStock(cfg.symbol)) {
+        const hist = await loadHist(cfg.symbol);
+        bars = await stockData(c, coin, state.interval, hist);
+        if (token !== c.token) return;
+        const useHist = hist && c.mode !== "native";
+        c.src = (coin ? "Hyperliquid" : "") + (coin && useHist ? " + " : "") + (useHist ? "Yahoo" : "") + " · сессия США";
+      } else {
+        const [hlBars, hist] = await Promise.all([coin ? candles(coin, state.interval, Date.now() - want).catch(() => []) : [], loadHist(cfg.symbol)]);
+        if (token !== c.token) return;
+        const anchor = hlBars.length ? hlBars[0].time - TZ : state.interval === "1w" ? 345600 : 0;
+        const hb = hist ? histBars(hist, state.interval, anchor) : [];
+        bars = mergeHistory(hb, hlBars); c.mode = null;
+        c.src = hlBars.length && bars.length > hlBars.length ? "Hyperliquid + Yahoo" : hlBars.length ? "Hyperliquid" : "Yahoo (без онлайна)";
+      }
       if (!bars.length) throw new Error("empty");
-      c.src = hlBars.length && bars.length > hlBars.length ? "Hyperliquid + Yahoo" : hlBars.length ? "Hyperliquid" : "Yahoo (без онлайна)";
       c.bars = bars; c.legendKey = null; render(c, true);
     } catch (e) {
       if (token !== c.token) return;
@@ -425,6 +518,12 @@
       if (!c.chart || !c.bars.length || !c.coin || c.i >= state.layout) continue;
       try {
         const token = c.token;
+        if (c.mode) {
+          const bars = await stockLive(c);
+          if (token !== c.token) continue;
+          if (bars.length) { c.bars = bars; render(c, false); }
+          continue;
+        }
         const fresh = await candles(c.coin, state.interval, Date.now() - IV[state.interval] * 3);
         if (token !== c.token) continue;
         for (const n of fresh) {
