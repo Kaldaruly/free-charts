@@ -165,7 +165,7 @@
   }
   function upsert(base, add, protectUntil = -Infinity) { // добавляет/заменяет бары по времени, не трогая base до protectUntil
     const m = new Map(base.map(b => [b.t, b]));
-    for (const b of add) if (b.t > protectUntil || !m.has(b.t)) m.set(b.t, b);
+    for (const b of add) if (b.t > protectUntil) m.set(b.t, b);
     return [...m.values()].sort((x, y) => x.t - y.t);
   }
   function volScale(hist, hl) { // приводим объём перпа к объёму биржи по пересекающимся дням
