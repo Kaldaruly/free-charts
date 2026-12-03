@@ -63,6 +63,7 @@
   const FIBC = { 0: "#787b86", 0.236: "#f23645", 0.382: "#ff9800", 0.5: "#4caf50", 0.618: "#089981", 0.786: "#00bcd4", 1: "#787b86", 1.272: "#9c27b0", 1.618: "#2962ff", 2: "#e91e63", 2.618: "#f23645", 3.618: "#9c27b0", 4.236: "#e91e63" };
   const FIBEXT = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.272, 1.618, 2, 2.618];
   const FIBTIME = [0, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144];
+  const PRICE_ONLY = new Set(["long", "short", "avwap", "vprofile", "regression"]);
   const NO_COLOR = new Set(["fib", "fibext", "fibchannel", "long", "short", "measure", "vprofile"]);
   const rgba = (hex, a) => { const n = parseInt((hex || "#2962ff").slice(1), 16); return `rgba(${n >> 16},${n >> 8 & 255},${n & 255},${a})`; };
   const fmt = v => v == null || !isFinite(v) ? "—" : Math.abs(v) >= 1000 ? v.toFixed(2) : Math.abs(v) >= 1 ? v.toFixed(2) : v.toPrecision(4);
@@ -93,8 +94,8 @@
   }
 
   function create(o) {
-    // o: chart, series, box, bars(), ivSec(), tool(), toolDone(), load(), save(list), style(), magnet(), hideAll(), lockAll(), onSelect(d), onContext(d, x, y), onChange()
-    const ts = o.chart.timeScale();
+    // o: chart, series, box, pane (индекс панели), bars(), ivSec(), tool(), toolDone(), load(), save(list), style(), magnet(), hideAll(), lockAll(), onSelect(d), onContext(d, x, y), onChange(), onNotice(text)
+    const ts = o.chart.timeScale(), paneIdx = o.pane || 0, isMain = paneIdx === 0;
     let list = (o.load() || []).map(d => ({ ...d })), sel = null, pending = null, drag = null, swallow = false, req = () => {};
     let hist = [], fut = [];
 
@@ -120,7 +121,7 @@
     function fromXY(x, y, snap) {
       let l = ts.coordinateToLogical(x), price = o.series.coordinateToPrice(y);
       if (l == null || price == null) return null;
-      if (snap && o.magnet()) {
+      if (snap && isMain && o.magnet()) {
         const b = bars(), i = Math.round(l);
         if (b[i]) {
           l = i;
@@ -131,8 +132,9 @@
       }
       return { time: toT(l), price };
     }
-    const local = e => { const r = o.box.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-    const inPane = ({ x, y }) => { try { const s = o.chart.paneSize(0); return x >= 0 && y >= 0 && x <= s.width && y <= s.height; } catch { return false; } };
+    const paneEl = () => { try { return o.chart.panes()[paneIdx]?.getHTMLElement(); } catch { return null; } };
+    const local = e => { const el = paneEl(), r = (el || o.box).getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    const inPane = ({ x, y }) => { try { const s = o.chart.paneSize(paneIdx); return x >= 0 && y >= 0 && x <= s.width && y <= s.height; } catch { return false; } };
 
     // ---------- отрисовка ----------
     function draw(ctx, size) {
@@ -391,6 +393,8 @@
     // ---------- попадание ----------
     function hitTest(x, y) {
       if (o.hideAll()) return null;
+      const W = (() => { try { return o.chart.paneSize(paneIdx).width; } catch { return 1e9; } })();
+      if (x > W) return null;
       for (let k = list.length - 1; k >= 0; k--) {
         const d = list[k]; if (d.hidden || !d._hit) continue;
         const anch = d._anch || d.pts.map(pt => ({ x: X(pt), y: Y(pt.price) }));
@@ -434,6 +438,7 @@
       }
       const tool = o.tool();
       if (tool !== "cursor") {
+        if (!isMain && PRICE_ONLY.has(tool)) { o.onNotice && o.onNotice("Этот инструмент работает только на ценовом графике"); stop(); o.toolDone(); return; }
         const pt = fromXY(pos.x, pos.y, true); if (!pt) return;
         const T = TOOLS[tool]; if (!T) return;
         const st = o.style();
@@ -479,8 +484,8 @@
         }
         update(); return;
       }
-      if (drag) return;
-      const h = inPane(pos) ? hitTest(pos.x, pos.y) : null;
+      if (drag || !inPane(pos)) return;
+      const h = hitTest(pos.x, pos.y);
       o.box.style.cursor = h ? (h.part === "body" ? "move" : "pointer") : o.tool() !== "cursor" ? "crosshair" : "";
     }
 
@@ -548,6 +553,7 @@
         window.removeEventListener("pointerup", onWinUp);
         window.removeEventListener("pointerup", onUpAny);
       },
+      deselect() { if (sel) { sel = null; update(); } },
       cancel() { if (pending) { list = list.filter(d => d !== pending.d); hist.pop(); pending = null; select(null); setScroll(true); } },
       selected: () => sel,
       deleteSelected() { if (!sel) return false; remember(); list = list.filter(d => d !== sel); select(null); persist(); return true; },

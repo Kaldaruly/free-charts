@@ -66,20 +66,20 @@
   const def = (key, name, group, pane, params, calc, extra = {}) => I[key] = { name, group, pane, params, calc, ...extra };
 
   // ---------- скользящие средние ----------
-  def("SMA", "Moving Average (SMA)", "Средние", false, { period: 20 }, (b, p) => one(`SMA ${p.period}`, sma(col(b, "close"), p.period)));
-  def("EMA", "Exponential MA (EMA)", "Средние", false, { period: 20 }, (b, p) => one(`EMA ${p.period}`, ema(col(b, "close"), p.period)));
-  def("WMA", "Weighted MA (WMA)", "Средние", false, { period: 20 }, (b, p) => one(`WMA ${p.period}`, wma(col(b, "close"), p.period)));
-  def("SMMA", "Smoothed MA (SMMA / RMA)", "Средние", false, { period: 20 }, (b, p) => one(`SMMA ${p.period}`, rma(col(b, "close"), p.period)));
-  def("HMA", "Hull MA", "Средние", false, { period: 20 }, (b, p) => {
-    const c = col(b, "close"), h = Math.max(1, Math.round(p.period / 2));
+  def("SMA", "Moving Average (SMA)", "Средние", false, { period: 9 }, (b, p) => one(`SMA ${p.period}`, sma(col(b, "close"), p.period)));
+  def("EMA", "Exponential MA (EMA)", "Средние", false, { period: 9 }, (b, p) => one(`EMA ${p.period}`, ema(col(b, "close"), p.period)));
+  def("WMA", "Weighted MA (WMA)", "Средние", false, { period: 9 }, (b, p) => one(`WMA ${p.period}`, wma(col(b, "close"), p.period)));
+  def("SMMA", "Smoothed MA (SMMA / RMA)", "Средние", false, { period: 7 }, (b, p) => one(`SMMA ${p.period}`, rma(col(b, "close"), p.period)));
+  def("HMA", "Hull MA", "Средние", false, { period: 9 }, (b, p) => {
+    const c = col(b, "close"), h = Math.max(1, Math.floor(p.period / 2));
     const full = wma(c, p.period), raw = wma(c, h).map((v, i) => v == null || full[i] == null ? null : 2 * v - full[i]);
     return one(`HMA ${p.period}`, wma(raw.map(v => v ?? NaN), Math.max(1, Math.round(Math.sqrt(p.period)))));
   });
-  def("DEMA", "Double EMA (DEMA)", "Средние", false, { period: 20 }, (b, p) => {
+  def("DEMA", "Double EMA (DEMA)", "Средние", false, { period: 9 }, (b, p) => {
     const e = ema(col(b, "close"), p.period), e2 = ema(e, p.period);
     return one(`DEMA ${p.period}`, e.map((v, i) => e2[i] == null ? null : 2 * v - e2[i]));
   });
-  def("TEMA", "Triple EMA (TEMA)", "Средние", false, { period: 20 }, (b, p) => {
+  def("TEMA", "Triple EMA (TEMA)", "Средние", false, { period: 9 }, (b, p) => {
     const e = ema(col(b, "close"), p.period), e2 = ema(e, p.period), e3 = ema(e2, p.period);
     return one(`TEMA ${p.period}`, e.map((v, i) => e3[i] == null ? null : 3 * v - 3 * e2[i] + e3[i]));
   });
@@ -132,8 +132,8 @@
             { name: `BB ${p.period}`, data: m, color: C.orange },
             { name: "BB низ", data: m.map((v, i) => v == null ? null : v - p.mult * s[i]), color: C.blue }];
   });
-  def("KC", "Keltner Channels", "Каналы", false, { period: 20, mult: 2 }, (b, p) => {
-    const m = ema(col(b, "close"), p.period), a = rma(tr(b), p.period);
+  def("KC", "Keltner Channels", "Каналы", false, { period: 20, mult: 2, atrLength: 10 }, (b, p) => {
+    const m = ema(col(b, "close"), p.period), a = rma(tr(b), p.atrLength);
     return [{ name: "KC верх", data: m.map((v, i) => v == null || a[i] == null ? null : v + p.mult * a[i]), color: C.blue },
             { name: `KC ${p.period}`, data: m, color: C.blue, dashed: true },
             { name: "KC низ", data: m.map((v, i) => v == null || a[i] == null ? null : v - p.mult * a[i]), color: C.blue }];
@@ -143,7 +143,7 @@
     return [{ name: "DC верх", data: u, color: C.blue }, { name: "DC низ", data: d, color: C.blue },
             { name: "DC сред", data: u.map((v, i) => v == null ? null : (v + d[i]) / 2), color: C.orange, dashed: true }];
   });
-  def("ENV", "Envelope", "Каналы", false, { period: 20, percent: 2.5 }, (b, p) => {
+  def("ENV", "Envelope", "Каналы", false, { period: 20, percent: 10 }, (b, p) => {
     const m = sma(col(b, "close"), p.period), k = p.percent / 100;
     return [{ name: "Env верх", data: m.map(v => v == null ? null : v * (1 + k)), color: C.blue },
             { name: `Env ${p.period}`, data: m, color: C.orange, dashed: true },
@@ -172,36 +172,48 @@
             { name: "Chikou", data: shift(col(b, "close"), -(p.displacement - 1)), color: "#43a047", dashed: true }];
   });
   def("PSAR", "Parabolic SAR", "Тренд", false, { start: 0.02, inc: 0.02, max: 0.2 }, (b, p) => {
-    const out = Array(b.length).fill(null); if (b.length < 3) return one("SAR", out, { dots: true });
-    let up = b[1].close >= b[0].close, sar = up ? b[0].low : b[0].high, ep = up ? b[1].high : b[1].low, af = p.start;
+    const out = Array(b.length).fill(null);
+    let res = null, mm = null, acc = null, below = null;
     for (let i = 1; i < b.length; i++) {
-      sar = sar + af * (ep - sar);
-      if (up) {
-        sar = Math.min(sar, b[i - 1].low, b[Math.max(0, i - 2)].low);
-        if (b[i].low < sar) { up = false; sar = ep; ep = b[i].low; af = p.start; }
-        else if (b[i].high > ep) { ep = b[i].high; af = Math.min(af + p.inc, p.max); }
-      } else {
-        sar = Math.max(sar, b[i - 1].high, b[Math.max(0, i - 2)].high);
-        if (b[i].high > sar) { up = true; sar = ep; ep = b[i].high; af = p.start; }
-        else if (b[i].low < ep) { ep = b[i].low; af = Math.min(af + p.inc, p.max); }
+      let first = false;
+      if (i === 1) {
+        if (b[1].close > b[0].close) { below = true; mm = b[1].high; res = b[0].low; }
+        else { below = false; mm = b[1].low; res = b[0].high; }
+        first = true; acc = p.start;
       }
-      out[i] = sar;
+      res = res + acc * (mm - res);
+      if (below) { if (res > b[i].low) { first = true; below = false; res = Math.max(b[i].high, mm); mm = b[i].low; acc = p.start; } }
+      else if (res < b[i].high) { first = true; below = true; res = Math.min(b[i].low, mm); mm = b[i].high; acc = p.start; }
+      if (!first) {
+        if (below) { if (b[i].high > mm) { mm = b[i].high; acc = Math.min(acc + p.inc, p.max); } }
+        else if (b[i].low < mm) { mm = b[i].low; acc = Math.min(acc + p.inc, p.max); }
+      }
+      if (below) { res = Math.min(res, b[i - 1].low); if (i > 1) res = Math.min(res, b[i - 2].low); }
+      else { res = Math.max(res, b[i - 1].high); if (i > 1) res = Math.max(res, b[i - 2].high); }
+      out[i] = res;
     }
     return one("SAR", out, { dots: true, color: C.blue });
   });
   def("SUPERTREND", "Supertrend", "Тренд", false, { period: 10, mult: 3 }, (b, p) => {
-    const atr = rma(tr(b), p.period), up = [], dn = [];
-    let fu = null, fl = null, trend = 1;
-    b.forEach((x, i) => {
-      up.push(null); dn.push(null);
-      if (atr[i] == null) return;
-      const mid = (x.high + x.low) / 2, bu = mid + p.mult * atr[i], bl = mid - p.mult * atr[i], pc = i ? b[i - 1].close : x.close;
-      fu = fu == null || bu < fu || pc > fu ? bu : fu;
-      fl = fl == null || bl > fl || pc < fl ? bl : fl;
-      if (trend === 1 && x.close < fl) trend = -1; else if (trend === -1 && x.close > fu) trend = 1;
-      if (trend === 1) dn[i] = fl; else up[i] = fu;
-    });
-    return [{ name: "ST вверх", data: dn, color: C.up, dots: true }, { name: "ST вниз", data: up, color: C.dn, dots: true }];
+    // точная копия ta.supertrend из Pine
+    const atr = rma(tr(b), p.period), upL = Array(b.length).fill(null), dnL = Array(b.length).fill(null);
+    let lower = null, upper = null, st = null;
+    for (let i = 0; i < b.length; i++) {
+      if (atr[i] == null) continue;
+      const x = b[i], src = (x.high + x.low) / 2, pc = i ? b[i - 1].close : x.close;
+      const pl = lower ?? 0, pu = upper ?? 0;
+      let lo = src - p.mult * atr[i], hi = src + p.mult * atr[i];
+      lo = lo > pl || pc < pl ? lo : pl;
+      hi = hi < pu || pc > pu ? hi : pu;
+      let dir;
+      if (i === 0 || atr[i - 1] == null) dir = 1;
+      else if (st === pu) dir = x.close > hi ? -1 : 1;
+      else dir = x.close < lo ? 1 : -1;
+      st = dir === -1 ? lo : hi;
+      lower = lo; upper = hi;
+      if (dir === -1) dnL[i] = lo; else upL[i] = hi;
+    }
+    return [{ name: "Восходящий", data: dnL, color: C.up, dots: true }, { name: "Нисходящий", data: upL, color: C.dn, dots: true }];
   });
   def("CHANDELIER", "Chandelier Exit", "Тренд", false, { period: 22, mult: 3 }, (b, p) => {
     const a = rma(tr(b), p.period), H = hh(col(b, "high"), p.period), L = ll(col(b, "low"), p.period);
@@ -224,7 +236,7 @@
     const names = ["P", "R1", "S1", "R2", "S2", "R3", "S3"], outs = names.map(() => Array(b.length).fill(null));
     let day = null, ph = null, pl = null, pc = null, h = -Infinity, l = Infinity, lv = null;
     b.forEach((x, i) => {
-      const d = Math.floor(x.time / 86400);
+      const d = Math.floor((x.time - (window.FC_TZ || 0)) / 86400);
       if (d !== day) {
         if (day != null) { ph = h; pl = l; pc = b[i - 1].close; const P = (ph + pl + pc) / 3, r = ph - pl;
           lv = [P, 2 * P - pl, 2 * P - ph, P + r, P - r, ph + 2 * (P - pl), pl - 2 * (ph - P)]; }
@@ -238,7 +250,7 @@
   def("VWAP", "VWAP (сброс по дням)", "Тренд", false, {}, b => {
     let day = null, pv = 0, vol = 0;
     return one("VWAP", b.map(x => {
-      const d = Math.floor(x.time / 86400);
+      const d = Math.floor((x.time - (window.FC_TZ || 0)) / 86400);
       if (d !== day) { day = d; pv = 0; vol = 0; }
       pv += (x.high + x.low + x.close) / 3 * x.volume; vol += x.volume;
       return vol ? pv / vol : null;
@@ -251,7 +263,7 @@
     const r = rsiOf(col(b, "close"), p.rsi), k = sma(stochOf(r, r, r, p.stoch), p.k);
     return [{ name: "%K", data: k, color: C.blue }, { name: "%D", data: sma(k, p.d), color: C.orange }];
   }, { levels: [80, 20] });
-  def("STOCH", "Stochastic", "Осцилляторы", true, { k: 14, d: 3, smooth: 3 }, (b, p) => {
+  def("STOCH", "Stochastic", "Осцилляторы", true, { k: 14, smooth: 1, d: 3 }, (b, p) => {
     const k = sma(stochOf(col(b, "close"), col(b, "high"), col(b, "low"), p.k), p.smooth);
     return [{ name: "%K", data: k, color: C.blue }, { name: "%D", data: sma(k, p.d), color: C.orange }];
   }, { levels: [80, 20] });
@@ -312,7 +324,7 @@
     let v = 0, f = 0;
     m.forEach((x, i) => { if (H[i] == null) return;
       v = 0.66 * ((H[i] === L[i] ? 0 : (x - L[i]) / (H[i] - L[i])) - 0.5) + 0.67 * v;
-      v = Math.max(-0.999, Math.min(0.999, v)); f = 0.5 * Math.log((1 + v) / (1 - v)) + 0.5 * f; out[i] = f; });
+      v = v > 0.99 ? 0.999 : v < -0.99 ? -0.999 : v; f = 0.5 * Math.log((1 + v) / (1 - v)) + 0.5 * f; out[i] = f; });
     return [{ name: "Fisher", data: out, color: C.blue }, { name: "Trigger", data: shift(out, 1), color: C.orange }];
   }, { levels: [1.5, 0, -1.5] });
   def("COPPOCK", "Coppock Curve", "Осцилляторы", true, { wma: 10, long: 14, short: 11 }, (b, p) => {

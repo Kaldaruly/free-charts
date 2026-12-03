@@ -48,7 +48,19 @@
   state.scale = state.scale ?? (state.log ? 1 : 0);
   state.settings = { up: "#089981", down: "#f23645", bg: "#0f0f0f", grid: true, ...(state.settings || {}) };
   state.lastTool = state.lastTool || {};
-  state.cells.forEach(c => { if (c.vol == null) c.vol = true; });
+  state.cells.forEach(c => {
+    if (c.vol == null) c.vol = true;
+    c.inds.forEach(x => {
+      if (!x.id) x.id = Math.random().toString(36).slice(2, 10);
+      if (!state.v12) { // раньше по умолчанию было 20 и Stoch 14/3/3 — сохраняем то, что у тебя уже стоит
+        if (["SMA", "EMA", "WMA", "SMMA", "HMA", "DEMA", "TEMA"].includes(x.type) && x.params.period == null) x.params.period = 20;
+        if (x.type === "STOCH" && x.params.smooth == null) x.params.smooth = 3;
+        if (x.type === "KC" && x.params.atrLength == null) x.params.atrLength = 10;
+      }
+    });
+  });
+  state.v12 = true;
+  window.FC_TZ = TZ;
   let drawStore = store.get("fc_draw", {});
   let tab = "Все", query = "", prices = {}, nextAt = 0, tool = "cursor", magnet = !!state.magnet, lockAll = false, hideAll = false;
   let drawStyle = { color: "#2962ff", width: 2 };
@@ -97,7 +109,7 @@
   const histCache = {};
   function loadHist(sym) {
     const id = sym.replace(":", "_");
-    if (!(id in histCache)) histCache[id] = fetch(`data/${id}.json?d=${new Date().toISOString().slice(0, 10)}`).then(r => r.ok ? r.json() : null).catch(() => null);
+    if (!(id in histCache)) histCache[id] = fetch(`data/${id}.json?h=${new Date().toISOString().slice(0, 13)}`).then(r => r.ok ? r.json() : null).catch(() => null);
     return histCache[id];
   }
   function histBars(json, iv, anchor) {
@@ -123,6 +135,54 @@
     const mo = median(old.slice(-30).map(b => b.volume)), mn = median(hlBars.slice(0, 30).map(b => b.volume));
     if (mo && mn) old.forEach(b => b.volume *= mn / mo);
     return old.concat(hlBars);
+  }
+
+  // ---------- крипта: данные прямо с биржи из символа (BINANCE:…USDT.P, BYBIT:…), как в TradingView ----------
+  const BY_IV = { "1m": "1", "3m": "3", "5m": "5", "15m": "15", "30m": "30", "1h": "60", "2h": "120", "4h": "240", "12h": "720", "1d": "D", "1w": "W", "1M": "M" };
+  function exOf(sym) {
+    const [ex, raw = ""] = sym.split(":"), perp = raw.endsWith(".P"), base = raw.replace(/\.P$/, "");
+    return ex === "BINANCE" ? { kind: "binance", sym: base, perp, name: "Binance" } : ex === "BYBIT" ? { kind: "bybit", sym: base, perp, name: "Bybit" } : null;
+  }
+  const toBar = (t, o, h, l, c, v) => ({ time: t / 1000 + TZ, open: +o, high: +h, low: +l, close: +c, volume: +v });
+  async function exKlines(x, iv, count) {
+    if (x.kind === "bybit" && !BY_IV[iv]) { // у Bybit нет 8ч и 3Д — собираем из 4ч / 1Д, бары с 00:00 UTC
+      const base = iv === "8h" ? "4h" : "1d", k = IV[iv] / IV[base], P = IV[iv] / 1000;
+      const src = await exKlines(x, base, count * k);
+      return toBarsAgg(src, P);
+    }
+    let out = [], end = Date.now();
+    while (out.length < count) {
+      const need = count - out.length;
+      let rows;
+      if (x.kind === "binance") {
+        const lim = Math.min(need, x.perp ? 1500 : 1000);
+        const url = (x.perp ? "https://fapi.binance.com/fapi/v1/klines" : "https://api.binance.com/api/v3/klines") + `?symbol=${x.sym}&interval=${iv}&limit=${lim}&endTime=${end}`;
+        const r = await fetch(url); if (!r.ok) throw new Error("binance " + r.status);
+        rows = (await r.json()).map(k => [k[0], k[1], k[2], k[3], k[4], k[5]]);
+        if (!rows.length) break;
+        out = rows.concat(out); end = rows[0][0] - 1;
+        if (rows.length < lim) break;
+      } else {
+        const lim = Math.min(need, 1000);
+        const url = `https://api.bybit.com/v5/market/kline?category=${x.perp ? "linear" : "spot"}&symbol=${x.sym}&interval=${BY_IV[iv]}&limit=${lim}&end=${end}`;
+        const r = await fetch(url); if (!r.ok) throw new Error("bybit " + r.status);
+        const j = await r.json(); rows = (j.result?.list || []).map(k => [+k[0], k[1], k[2], k[3], k[4], k[5]]).reverse();
+        if (!rows.length) break;
+        out = rows.concat(out); end = rows[0][0] - 1;
+        if (rows.length < lim) break;
+      }
+    }
+    const seen = new Set();
+    return out.filter(k => !seen.has(k[0]) && seen.add(k[0])).sort((a, b) => a[0] - b[0]).map(k => toBar(...k));
+  }
+  function toBarsAgg(bars, P) {
+    const out = [];
+    for (const b of bars) {
+      const t = b.time - TZ, key = Math.floor(t / P) * P + TZ, last = out[out.length - 1];
+      if (last && last.time === key) { last.high = Math.max(last.high, b.high); last.low = Math.min(last.low, b.low); last.close = b.close; last.volume += b.volume; }
+      else out.push({ ...b, time: key });
+    }
+    return out;
   }
 
   // ---------- акции: только основная сессия NASDAQ/NYSE (9:30–16:00 Нью-Йорк), как на TradingView ----------
@@ -261,6 +321,7 @@
 
   function destroy(c) {
     if (c.draw) { c.draw.destroy(); c.draw = null; }
+    c.draws = []; c.paneCtrls = false; c.ex = null; c.mode = null; c.coin = null;
     if (c.chart) { c.chart.remove(); c.chart = null; }
     c.box.innerHTML = ""; c.legend.innerHTML = ""; c.legendKey = null; c.props.classList.remove("open"); c.bars = []; c.ind = []; c.token++;
     c.box.style.cursor = "";
@@ -318,17 +379,9 @@
     const extra = c.ind.filter(x => x.pane).length;
     chart.panes()[0].setStretchFactor(extra ? Math.max(2, extra * 1.3) : 1);
 
-    c.draw = D.create({
-      chart, series: c.main, box: c.box,
-      bars: () => c.bars, ivSec: () => IV[state.interval] / 1000,
-      tool: () => tool, toolDone: () => setTool("cursor"),
-      load: () => drawStore[cfg.symbol] || [],
-      save: list => { drawStore[cfg.symbol] = list; store.set("fc_draw", drawStore); },
-      style: () => drawStyle, magnet: () => magnet, hideAll: () => hideAll, lockAll: () => lockAll,
-      onSelect: d => renderProps(c, d),
-      onContext: (d, x, y, pt) => chartContext(c, d, x, y, pt),
-      onChange: updateUndo,
-    });
+    c.draws = []; c.paneCtrls = false;
+    addCtrl(c, 0, c.main, cfg.symbol);
+    c.draw = facade(c);
     chart.subscribeCrosshairMove(param => legend(c, param.time));
 
     c.legendKey = null; c.legend.innerHTML = `<div class="t"><b>${esc(short(cfg.symbol))}</b><span class="lbl">· ${IV_RU[state.interval]} · загрузка…</span></div>`;
@@ -342,6 +395,15 @@
         if (token !== c.token) return;
         const useHist = hist && c.mode !== "native";
         c.src = (coin ? "Hyperliquid" : "") + (coin && useHist ? " + " : "") + (useHist ? "Yahoo" : "") + " · сессия США";
+      } else if (exOf(cfg.symbol)) {
+        const x = exOf(cfg.symbol), ivMs = IV[state.interval];
+        const count = c.range && isFinite(c.range) ? Math.max(600, Math.ceil(c.range * 1000 / ivMs * 1.3))
+          : ivMs >= 864e5 ? 20000 : 5000;
+        bars = await exKlines(x, state.interval, count).catch(e => { console.warn(e); return []; });
+        if (token !== c.token) return;
+        c.mode = null; c.ex = x;
+        c.src = x.name + (x.perp ? " · бессрочный фьючерс" : "");
+        if (!bars.length && coin) { bars = await candles(coin, state.interval, Date.now() - want).catch(() => []); c.ex = null; c.src = "Hyperliquid"; }
       } else {
         const [hlBars, hist] = await Promise.all([coin ? candles(coin, state.interval, Date.now() - want).catch(() => []) : [], loadHist(cfg.symbol)]);
         if (token !== c.token) return;
@@ -373,13 +435,14 @@
     const b = c.bars; if (!c.chart || !b.length) return;
     const iv = IV[state.interval] / 1000, { up, down } = state.settings;
     const shown = state.ctype === "ha" ? heikin(b) : b;
+    c.shown = shown;
     if (state.ctype === "line" || state.ctype === "area") c.main.setData(shown.map(x => ({ time: x.time, value: x.close })));
     else c.main.setData(shown.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
     const ua = up + "73", da = down + "73";
     c.vol.setData(b.map(x => ({ time: x.time, value: x.volume, color: x.close >= x.open ? ua : da })));
     for (const x of c.ind) {
       let outs;
-      try { outs = x.def.calc(b, { ...x.def.params, ...x.inst.params }); } catch (e) { console.warn(x.inst.type, e); continue; }
+      try { outs = x.def.calc(shown, { ...x.def.params, ...x.inst.params }); } catch (e) { console.warn(x.inst.type, e); continue; }
       x.outs = outs;
       outs.forEach((o, k) => {
         if (!x.series[k]) {
@@ -399,6 +462,11 @@
         x.series[k].setData(d);
       });
     }
+    if (!c.paneCtrls) {
+      c.paneCtrls = true;
+      const cfg = state.cells[c.i];
+      c.ind.forEach(x => { if (x.pane && x.series[0]) addCtrl(c, x.pane.paneIndex(), x.series[0], cfg.symbol + "::" + x.inst.id); });
+    }
     if (fit) {
       const ts = c.chart.timeScale();
       if (c.range != null) {
@@ -410,6 +478,40 @@
     }
     c.draw && c.draw.redraw();
     legend(c);
+  }
+
+  // ---------- рисунки: свой контроллер на каждой панели (цена, RSI, MACD…) ----------
+  function addCtrl(c, pane, series, key) {
+    let ctrl;
+    ctrl = D.create({
+      chart: c.chart, series, box: c.box, pane,
+      bars: () => c.bars, ivSec: () => IV[state.interval] / 1000,
+      tool: () => tool, toolDone: () => setTool("cursor"),
+      load: () => drawStore[key] || [],
+      save: list => { if (list.length) drawStore[key] = list; else delete drawStore[key]; store.set("fc_draw", drawStore); },
+      style: () => drawStyle, magnet: () => magnet, hideAll: () => hideAll, lockAll: () => lockAll,
+      onSelect: d => {
+        if (d) { c.draws.forEach(q => q !== ctrl && q.deselect()); c.lastCtrl = ctrl; renderProps(c, d); }
+        else if (!c.draws.some(q => q.selected())) renderProps(c, null);
+      },
+      onContext: (d, x, y, pt) => { c.lastCtrl = ctrl; chartContext(c, d, x, y, pane === 0 ? pt : null); },
+      onChange: () => { c.lastCtrl = ctrl; },
+      onNotice: toast,
+    });
+    c.draws.push(ctrl);
+    return ctrl;
+  }
+  function facade(c) {
+    const cur = () => c.draws.find(q => q.selected()) || c.lastCtrl || c.draws[0];
+    const each = f => c.draws.forEach(f);
+    return {
+      selected: () => cur()?.selected() || null,
+      set: p => cur()?.set(p), clone: () => cur()?.clone(), deleteSelected: () => !!cur()?.deleteSelected(),
+      toFront: () => cur()?.toFront(), toBack: () => cur()?.toBack(),
+      undo: () => (c.lastCtrl || c.draws[0])?.undo(), redo: () => (c.lastCtrl || c.draws[0])?.redo(),
+      cancel: () => each(q => q.cancel()), clear: () => each(q => q.clear()), redraw: () => each(q => q.redraw()),
+      count: () => c.draws.reduce((s, q) => s + q.count(), 0), destroy: () => { each(q => q.destroy()); c.draws = []; },
+    };
   }
 
   // ---------- легенда ----------
@@ -430,7 +532,8 @@
           <span class="vals">${(d.outs || []).map((o, k) => `<span data-v="${n}-${k}" style="color:${esc(k === 0 ? d.color : (d.series[k] && d.series[k].options().color) || "#999")}"></span>`).join(" ")}</span>${acts(n, d.inst.hidden)}</div>`).join("");
       c.legendEls = { ohlc: c.legend.querySelector("[data-ohlc]"), vol: c.legend.querySelector("[data-vol]"), v: [...c.legend.querySelectorAll("[data-v]")] };
     }
-    const x = b[i], prev = i ? b[i - 1].close : x.open, ch = x.close - prev, pc = ch / prev * 100, cls = x.close >= x.open ? "up" : "down";
+    const sb = c.shown && c.shown.length === b.length ? c.shown : b;
+    const x = sb[i], prev = i ? sb[i - 1].close : x.open, ch = x.close - prev, pc = ch / prev * 100, cls = x.close >= x.open ? "up" : "down";
     const E = c.legendEls;
     E.ohlc.className = cls;
     E.ohlc.innerHTML = `<span class="lbl">О</span>${fv(x.open)} <span class="lbl">М</span>${fv(x.high)} <span class="lbl">Н</span>${fv(x.low)} <span class="lbl">З</span>${fv(x.close)} ${ch >= 0 ? "+" : ""}${fv(ch)} (${pc >= 0 ? "+" : ""}${pc.toFixed(2)}%)`;
@@ -445,7 +548,7 @@
       return;
     }
     const n = +k, inst = cfg.inds[n]; if (!inst) return;
-    if (act === "del") { cfg.inds.splice(n, 1); save(); build(c); }
+    if (act === "del") { delete drawStore[cfg.symbol + "::" + inst.id]; store.set("fc_draw", drawStore); cfg.inds.splice(n, 1); save(); build(c); }
     else if (act === "eye") { inst.hidden = !inst.hidden; save(); (c.ind[n]?.series || []).forEach(s => s.applyOptions({ visible: !inst.hidden })); legend(c); }
     else if (act === "gear") indSettings(c, n);
   }
@@ -520,7 +623,7 @@
   // живое обновление свечей
   async function live() {
     for (const c of cells) {
-      if (!c.chart || !c.bars.length || !c.coin || c.i >= state.layout) continue;
+      if (!c.chart || !c.bars.length || (!c.coin && !c.ex) || c.i >= state.layout) continue;
       try {
         const token = c.token;
         if (c.mode) {
@@ -529,7 +632,7 @@
           if (bars.length) { c.bars = bars; render(c, false); }
           continue;
         }
-        const fresh = await candles(c.coin, state.interval, Date.now() - IV[state.interval] * 3);
+        const fresh = c.ex ? await exKlines(c.ex, state.interval, 3) : await candles(c.coin, state.interval, Date.now() - IV[state.interval] * 3);
         if (token !== c.token) continue;
         for (const n of fresh) {
           const last = c.bars[c.bars.length - 1];
@@ -705,7 +808,7 @@
   $("indCats").addEventListener("click", e => { const g = e.target.dataset.cat; if (g) { indCat = g; renderInd(); } });
   $("indItems").addEventListener("click", e => {
     const k = e.target.closest("[data-add]")?.dataset.add; if (!k) return;
-    acfg().inds.push({ type: k, params: {} }); save(); renderInd();
+    acfg().inds.push({ type: k, params: {}, id: Math.random().toString(36).slice(2, 10) }); save(); renderInd();
     if (acfg().mode === "tv") { acfg().mode = "own"; }
     build(activeCell()); toast(`${window.INDICATORS[k].name} добавлен`);
   });
@@ -746,7 +849,7 @@
       if (!rows.length) continue;
       if (tab === "Все") html += `<div class="grp">${esc(g)}</div>`;
       html += rows.map(t => {
-        const p = prices[t.hl], ch = p && p.prev ? (p.px / p.prev - 1) * 100 : null, cls = ch == null ? "" : ch >= 0 ? "up" : "down";
+        const p = prices[t.tv], ch = p && p.prev ? (p.px / p.prev - 1) * 100 : null, cls = ch == null ? "" : ch >= 0 ? "up" : "down";
         return `<div class="wrow ${t.tv === cur ? "sel" : ""}" data-tv="${esc(t.tv)}">
           <span class="sym">${esc(short(t.tv))}<small>${esc(t.name || t.tv)}</small></span>
           <span class="num">${fmtPrice(p && p.px)}</span>
@@ -772,20 +875,42 @@
     e.target.reset(); renderTabs(); renderList(); refreshPrices();
   });
 
+  // цены в списке: крипта — с биржи (изм. к закрытию прошлого дня UTC), акции — сессия США (как TradingView)
+  let stockQuotes = null;
   async function refreshPrices() {
     nextAt = Date.now() + LIST_MS;
+    const next = {}, hlp = {};
     const dexes = [...new Set(all().filter(t => t.hl).map(t => t.hl.includes(":") ? t.hl.split(":")[0] : ""))];
-    const next = {}; let ok = 0;
-    await Promise.all(dexes.map(async dex => {
+    const jobs = dexes.map(async dex => {
       try {
         const [meta, ctxs] = await hl(dex ? { type: "metaAndAssetCtxs", dex } : { type: "metaAndAssetCtxs" });
         meta.universe.forEach((u, i) => { const c = ctxs[i]; if (!c) return;
-          const v = { px: +(c.markPx ?? c.midPx), prev: +c.prevDayPx }; next[u.name] = v;
-          if (dex && !u.name.includes(":")) next[dex + ":" + u.name] = v; });
-        ok++;
+          const v = { px: +(c.markPx ?? c.midPx), prev: +c.prevDayPx }; hlp[u.name] = v;
+          if (dex && !u.name.includes(":")) hlp[dex + ":" + u.name] = v; });
       } catch (err) { console.warn("HL", dex || "main", err); }
-    }));
-    if (ok) { prices = next; $("upd").dataset.time = new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }); }
+    });
+    jobs.push(fetch(`data/quotes.json?h=${new Date().toISOString().slice(0, 13)}`).then(r => r.ok ? r.json() : null).then(q => { if (q) stockQuotes = q; }).catch(() => {}));
+    for (const t of all()) {
+      const x = exOf(t.tv); if (!x) continue;
+      jobs.push(exKlines(x, "1d", 2).then(k => { if (k.length) next[t.tv] = { px: k[k.length - 1].close, prev: k.length > 1 ? k[k.length - 2].close : null }; }).catch(() => {}));
+    }
+    await Promise.all(jobs);
+    const open = sessKey(Math.floor(Date.now() / 1000), 1) != null;
+    for (const t of all()) {
+      if (next[t.tv]) continue;
+      const live = t.hl ? hlp[t.hl] : null;
+      if (isStock(t.tv)) {
+        const q = stockQuotes && stockQuotes[t.tv];
+        if (q) {
+          const today = new Date(Date.now() + nyOff(Date.now()) * 36e5).toISOString().slice(0, 10);
+          const prevClose = q.last[0] === today ? q.prev[1] : q.last[1];
+          next[t.tv] = open && live ? { px: live.px, prev: prevClose } : { px: q.last[1], prev: q.prev[1] };
+          continue;
+        }
+      }
+      if (live) next[t.tv] = live;
+    }
+    if (Object.keys(next).length) { prices = next; $("upd").dataset.time = new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }); }
     renderList(); tickList();
   }
   function tickList() {
