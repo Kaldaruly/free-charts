@@ -32,7 +32,7 @@ window.TICKERS = [
   { tv: "NASDAQ:NFLX",  name: "Netflix",    group: "Tech акции", hl: "xyz:NFLX" },
   { tv: "NASDAQ:PLTR",  name: "Palantir",   group: "Tech акции", hl: "xyz:PLTR" },
   { tv: "NYSE:ORCL",    name: "Oracle",     group: "Tech акции", hl: "xyz:ORCL" },
-  { tv: "NYSE:CRM",     name: "Salesforce", group: "Tech акции", hl: "xyz:CRM" },
+  { tv: "NYSE:CRM",     name: "Salesforce", group: "Tech акции" },  // нет на Hyperliquid — только история биржи
   { tv: "NASDAQ:COIN",  name: "Coinbase",   group: "Tech акции", hl: "xyz:COIN" },
   { tv: "NASDAQ:MSTR",  name: "Strategy",   group: "Tech акции", hl: "xyz:MSTR" },
   { tv: "NASDAQ:HOOD",  name: "Robinhood",  group: "Tech акции", hl: "xyz:HOOD" },
